@@ -4,7 +4,7 @@ This guide covers local development setup (without Docker) and running benchmark
 
 ## Prerequisites
 - Python 3.12 or higher
-- Node.js (for mcp workspace-server)
+- Node.js (to run the third-party Tavily MCP server via npx)
 - Git
 
 ## 1. Clone and Navigate
@@ -35,11 +35,8 @@ source .venv/bin/activate  # for Linux/Mac
 # Install Python dependencies (with some materials science/chemistry packages like pymatgen)
 uv pip install -r deep_solver_benchmark/requirements.txt
 
-# Install and build Node.js dependencies for workspace_server
-cd mcp_servers_and_tools/workspace_server
-npm install
-npm run build
-cd ../..
+# Or, to reproduce the exact environment with every transitive dependency pinned:
+# uv pip install -r deep_solver_benchmark/requirements-lock.txt
 
 # Install Playwright browser (required for web crawling in research_server)
 playwright install chromium

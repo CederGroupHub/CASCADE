@@ -167,7 +167,8 @@ CASCADE/
 │   ├── data_for_demonstration/      # Data files for free-form demonstrations
 │   ├── README.md                    # Benchmark overview and quick start
 │   ├── DEVELOPMENT.md               # Local development and benchmark guide
-│   └── requirements.txt             # Python dependencies
+│   ├── requirements.txt             # Python dependencies
+│   └── requirements-lock.txt        # Fully pinned dependencies
 ├── mcp_servers_and_tools/           # MCP servers and direct tools
 │   ├── research_server/             # Code extraction and knowledge graph
 │   ├── memory_server/               # Memory consolidation

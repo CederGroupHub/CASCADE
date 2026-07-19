@@ -1,6 +1,9 @@
 # CASCADE Requirements
 # Python 3.12+ required
 # For uv users: uv pip install -r requirements.txt
+#
+# This file lists the direct dependencies. For a fully pinned environment
+# including every transitive dependency, use requirements-lock.txt instead.
 
 # ============== CORE DEPENDENCIES ==============
 

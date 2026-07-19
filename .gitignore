@@ -14,8 +14,13 @@ node_modules/
 !**/mlruns/.gitkeep
 
 # Runtime logs (but keep demonstration logs)
+/*.log
 conversational_system/*.log
 deep_solver_benchmark/*.log
+
+# Local agent/editor settings
+.claude/settings.local.json
+.pytest_cache/
 
 # Temporary code directories (generated during execution)
 **/temp_code/*
@@ -28,6 +33,15 @@ conversational_system/conversations.db
 
 # Benchmark data (users download per README instructions)
 benchmark_tasks_and_results/questions_and_answers/
+
+# Prebuilt simulation binaries for the Claude Code baseline
+# (obtained separately, see deep_solver_benchmark/baselines/claude_code/README.md)
+deep_solver_benchmark/baselines/claude_code/lmp
+deep_solver_benchmark/baselines/claude_code/xtb
+deep_solver_benchmark/baselines/claude_code/enum.x
+deep_solver_benchmark/baselines/claude_code/*.whl
+deep_solver_benchmark/baselines/claude_code/lammps_potentials/
+deep_solver_benchmark/baselines/claude_code/orca_6_1_0/
 
 # Benchmark results and logs (generated during testing)
 benchmark_tasks_and_results/test_results/*

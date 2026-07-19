@@ -4,17 +4,30 @@ This directory contains the Claude Code agent baseline implementation for automa
 
 ## Prerequisites
 
-This baseline uses large binary files managed by Git LFS. Before cloning, install Git LFS:
+The Docker build copies several prebuilt simulation binaries from this directory. They total around 650 MB and are not included in the git repository, so that users who only run CASCADE do not have to download them. Obtain them before building the image:
 
-```bash
-# Install Git LFS (one-time setup)
-git lfs install
+| File | Tool | Where to get it |
+| --- | --- | --- |
+| `lmp` | LAMMPS executable | [LAMMPS download](https://www.lammps.org/download.html), or see [../../LAMMPS_INSTALLATION_README.md](../../LAMMPS_INSTALLATION_README.md) |
+| `lammps_potentials/` | LAMMPS potential files | `potentials/` directory of the LAMMPS source tree |
+| `lammps-2025.7.22-cp312-cp312-linux_x86_64.whl` | LAMMPS Python API | `pip download lammps`, or build from the LAMMPS source tree |
+| `xtb` | xTB executable | [xtb releases](https://github.com/grimme-lab/xtb/releases) (statically linked build) |
+| `enum.x` | enumlib executable | [enumlib](https://github.com/msg-byu/enumlib), compiled per its README |
 
-# Then clone the repository
-git clone <this-repo-url>
+Place each one directly in this directory:
+
+```
+deep_solver_benchmark/baselines/claude_code/
+├── lmp
+├── xtb
+├── enum.x
+├── lammps-2025.7.22-cp312-cp312-linux_x86_64.whl
+├── lammps_potentials/
+├── Dockerfile
+└── ...
 ```
 
-Without Git LFS, you will not be able to download the large files required for Docker build.
+`Dockerfile.only_python_package` does not require any of these; use it if you only need the Python-package benchmarks.
 
 ## Features
 

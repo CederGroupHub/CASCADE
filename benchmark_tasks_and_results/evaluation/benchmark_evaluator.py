@@ -144,25 +144,48 @@ class UniversalBenchmarkEvaluator:
                 and all(isinstance(e, str) for e in expected)
                 and all(isinstance(a, str) for a in actual)
             ):
-                # Special handling for two-element MP ID pairs with optional '-r2SCAN' or '-GGA+U' suffixes
+                # Special handling for two-element MP ID pairs with optional '-r2SCAN' or '-GGA+U' suffixes.
+                # Accepts both the legacy numeric format (mp-19006) and the alphabetical base-26 format
+                # (mp-aaaabcda) that Materials Project introduced on 2026-06-08.
+                def _mpid_letters_to_number(letters: str) -> int:
+                    n = 0
+                    for c in letters.lower():
+                        n = n * 26 + (ord(c) - ord('a'))
+                    return n
+
+                _MPID_CORE_RE = re.compile(r'^mp-(\d+|[a-z]+)(?:-(r2scan|gga\+u))?$', flags=re.IGNORECASE)
+
                 def _is_mp_pair_with_optional_suffix(items: List[Any]) -> bool:
                     if not isinstance(items, list) or len(items) != 2:
                         return False
                     for s in items:
                         if not isinstance(s, str):
                             return False
-                        if re.match(r'^(mp-\d+)(?:-(?:r2scan|gga\+u))?$', s.strip(), flags=re.IGNORECASE) is None:
+                        if _MPID_CORE_RE.match(s.strip()) is None:
                             return False
                     return True
 
-                def _normalize_mpid_optional_suffix(s: str) -> str:
-                    m = re.match(r'^(mp-\d+)(?:-(?:r2scan|gga\+u))?$', str(s).strip(), flags=re.IGNORECASE)
-                    return m.group(1) if m else str(s).strip()
+                def _normalize_mpid_optional_suffix(s: str) -> Tuple[str, Optional[str]]:
+                    m = _MPID_CORE_RE.match(str(s).strip())
+                    if not m:
+                        return str(s).strip(), None
+                    core, suffix = m.group(1), m.group(2)
+                    if not core.isdigit():
+                        # Alphabetical base-26 form: decode to numeric so both formats compare equal.
+                        core = str(_mpid_letters_to_number(core))
+                    return f"mp-{core}", (suffix.lower() if suffix else None)
 
                 if _is_mp_pair_with_optional_suffix(actual) and _is_mp_pair_with_optional_suffix(expected):
-                    actual_norm = sorted(_normalize_mpid_optional_suffix(x) for x in actual)
-                    expected_norm = sorted(_normalize_mpid_optional_suffix(x) for x in expected)
-                    is_correct = actual_norm == expected_norm
+                    actual_norm = sorted((_normalize_mpid_optional_suffix(x) for x in actual),
+                                         key=lambda pair: pair[0])
+                    expected_norm = sorted((_normalize_mpid_optional_suffix(x) for x in expected),
+                                           key=lambda pair: pair[0])
+                    # The functional suffix may be omitted on either side, but when both
+                    # sides state it, it has to agree: an r2SCAN entry is not a GGA+U entry.
+                    is_correct = all(
+                        a_id == e_id and (a_suffix is None or e_suffix is None or a_suffix == e_suffix)
+                        for (a_id, a_suffix), (e_id, e_suffix) in zip(actual_norm, expected_norm)
+                    )
                     return is_correct, {"type": "mp_id_pair_optional_suffix", "is_correct": is_correct}
 
                 # Default behavior: order/whitespace-insensitive comparison for string lists
@@ -628,7 +651,7 @@ class UniversalBenchmarkEvaluator:
         indent_str = "  " * indent
         
         if "error" in diff_info:
-            print(f"{indent_str}❌ ERROR: {diff_info['error']}")
+            print(f"{indent_str}[error] ERROR: {diff_info['error']}")
             return
         
         diff_type = diff_info.get("type", "unknown")
@@ -640,7 +663,7 @@ class UniversalBenchmarkEvaluator:
             tolerance = diff_info.get("tolerance", "N/A")
             is_correct = diff_info.get("is_correct", False)
             
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} Number: actual={actual}, expected={expected}, diff={difference}, tolerance={tolerance}")
             
         elif diff_type == "number_exact_values":
@@ -648,7 +671,7 @@ class UniversalBenchmarkEvaluator:
             expected_values = diff_info.get("expected_values", [])
             is_correct = diff_info.get("is_correct", False)
             
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} Number (Exact Values): actual={actual}, expected_values={expected_values}")
             
         elif diff_type == "list":
@@ -656,13 +679,13 @@ class UniversalBenchmarkEvaluator:
             is_correct = diff_info.get("is_correct", False)
             element_diffs = diff_info.get("element_differences", [])
             
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} List (length={length}):")
             
             for element_diff in element_diffs:
                 index = element_diff.get("index", "?")
                 element_correct = element_diff.get("is_correct", False)
-                element_status = "✅" if element_correct else "❌"
+                element_status = "[ok]" if element_correct else "[error]"
                 print(f"{indent_str}  {element_status} Element[{index}]:")
                 self.print_detailed_differences(element_diff.get("difference_info", {}), indent + 2)
                 
@@ -671,51 +694,51 @@ class UniversalBenchmarkEvaluator:
             is_correct = diff_info.get("is_correct", False)
             key_diffs = diff_info.get("key_differences", [])
             
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} Dict (keys={keys}):")
             
             for key_diff in key_diffs:
                 key = key_diff.get("key", "?")
                 key_correct = key_diff.get("is_correct", False)
-                key_status = "✅" if key_correct else "❌"
+                key_status = "[ok]" if key_correct else "[error]"
                 print(f"{indent_str}  {key_status} Key '{key}':")
                 self.print_detailed_differences(key_diff.get("difference_info", {}), indent + 2)
                 
         elif diff_type in ["string", "string_exact_match", "string_list_exact_match", "exact_match", "direct"]:
             is_correct = diff_info.get("is_correct", False)
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} {diff_type.title()}: {'Correct' if is_correct else 'Incorrect'}")
             
         elif diff_type == "semantic_match":
             is_correct = diff_info.get("is_correct", False)
             similarity = diff_info.get("similarity", 0.0)
             threshold = diff_info.get("threshold", 0.70)
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} Semantic Match: similarity={similarity:.3f}, threshold={threshold}, {'Correct' if is_correct else 'Incorrect'}")
             
         elif diff_type in ["string_list_semantic_match", "semantic_match_fallback"]:
             is_correct = diff_info.get("is_correct", False)
-            status = "✅" if is_correct else "❌"
+            status = "[ok]" if is_correct else "[error]"
             print(f"{indent_str}{status} {diff_type.title()}: {'Correct' if is_correct else 'Incorrect'}")
             
         elif diff_type == "partial_match":
             matched_length = diff_info.get("matched_length", 0)
             total_length = diff_info.get("total_length", 0)
-            status = "✅"
+            status = "[ok]"
             print(f"{indent_str}{status} Partial Match: matched {matched_length}/{total_length} elements (first {matched_length} elements correct)")
             
         elif diff_type == "partial_match_failed":
             matched_length = diff_info.get("matched_length", 0)
             total_length = diff_info.get("total_length", 0)
             element_diffs = diff_info.get("element_diffs", [])
-            status = "❌"
+            status = "[error]"
             print(f"{indent_str}{status} Partial Match Failed: matched {matched_length}/{total_length} elements")
             
             # Show first few differences
             for i, element_diff in enumerate(element_diffs[:3]):  # Show only first 3 differences
                 index = element_diff.get("index", "?")
                 element_correct = element_diff.get("is_correct", False)
-                element_status = "✅" if element_correct else "❌"
+                element_status = "[ok]" if element_correct else "[error]"
                 print(f"{indent_str}  {element_status} Element[{index}]:")
                 self.print_detailed_differences(element_diff.get("difference_info", {}), indent + 2)
             
@@ -723,7 +746,7 @@ class UniversalBenchmarkEvaluator:
                 print(f"{indent_str}  ... and {len(element_diffs) - 3} more differences")
             
         else:
-            print(f"{indent_str}❓ Unknown type: {diff_type}")
+            print(f"{indent_str}Unknown type: {diff_type}")
     
     def evaluate_all_questions(self) -> Dict:
         """Evaluate all questions from results JSON and calculate success rate metrics."""
@@ -804,7 +827,7 @@ class UniversalBenchmarkEvaluator:
                 
                 # Skip "Workflow Failed" attempts
                 if processed_output == "Workflow Failed":
-                    print(f"  ⏭️  WORKFLOW FAILED - Skipping from success rate calculation")
+                    print(f"  [skip]  WORKFLOW FAILED - Skipping from success rate calculation")
                     print()
                     continue
                 
@@ -828,19 +851,19 @@ class UniversalBenchmarkEvaluator:
                         
                         if is_correct:
                             correct_count += 1
-                            print(f"  ✅ CORRECT")
+                            print(f"  CORRECT")
                         else:
-                            print(f"  ❌ INCORRECT - Detailed differences:")
+                            print(f"  [error] INCORRECT - Detailed differences:")
                             self.print_detailed_differences(diff_info, indent=2)
                             
                     except Exception as e:
                         extracted_answers.append(None)
                         detailed_differences.append({"error": f"Parsing error: {str(e)}"})
-                        print(f"  ❌ PARSING ERROR: {str(e)}")
+                        print(f"  [error] PARSING ERROR: {str(e)}")
                 else:
                     extracted_answers.append(None)
                     detailed_differences.append({"error": "Failed or empty output"})
-                    print(f"  ❌ FAILED OR EMPTY OUTPUT")
+                    print(f"  [error] FAILED OR EMPTY OUTPUT")
                 
                 print()
             

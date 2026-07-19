@@ -52,10 +52,10 @@ class MCPServerManager:
                 try:
                     # Test if the server is still responsive
                     await self._test_server_connection(server)
-                    # print(f"✅ Reusing existing {server_name} server (working_dir: {working_dir})")
+                    # print(f"Reusing existing {server_name} server (working_dir: {working_dir})")
                     return server
                 except Exception as e:
-                    print(f"⚠️  Existing {server_name} server not responsive: {e}")
+                    print(f"[warn] Existing {server_name} server not responsive: {e}")
                     # Remove the unresponsive server
                     del self._servers[server_key]
                     if server_key in self._server_info:
@@ -65,7 +65,7 @@ class MCPServerManager:
             # Each agent will create its own servers, but agents within the same process can reuse them
             
             # Create new server
-            # print(f"🚀 Creating new {server_name} server (working_dir: {working_dir})...")
+            # print(f"Creating new {server_name} server (working_dir: {working_dir})...")
             server = MCPServerStdio(**server_config)
             await retry_mcp_server_connect(server, max_retries=3)
             
@@ -78,7 +78,7 @@ class MCPServerManager:
                 'working_dir': working_dir
             }
             
-            # print(f"✅ Created new {server_name} server (working_dir: {working_dir})")
+            # print(f"Created new {server_name} server (working_dir: {working_dir})")
             return server
     
     async def _test_server_connection(self, server: MCPServerStdio) -> bool:
@@ -148,7 +148,7 @@ class MCPServerManager:
                     continue
                     
         except Exception as e:
-            print(f"⚠️  Error finding existing server process: {e}")
+            print(f"[warn] Error finding existing server process: {e}")
         
         return None
     
@@ -157,7 +157,7 @@ class MCPServerManager:
         cmdline_lower = cmdline.lower()
         
         if server_name == "mcp_servers_and_tools/workspace_server":
-            return "mcp_servers_and_tools/workspace_server" in cmdline_lower and "index.js" in cmdline_lower
+            return "mcp_servers_and_tools/workspace_server" in cmdline_lower and "workspace_mcp.py" in cmdline_lower
         elif server_name == "tavily-search":
             return "tavily-mcp" in cmdline_lower
         elif server_name == "mcp_servers_and_tools/research_server":
@@ -212,7 +212,7 @@ class MCPServerManager:
                     continue
                     
         except Exception as e:
-            print(f"⚠️  Error getting server PID: {e}")
+            print(f"[warn] Error getting server PID: {e}")
         
         return None
     
@@ -229,7 +229,7 @@ class MCPServerManager:
                     if hasattr(server, 'close'):
                         await server.close()
                 except Exception as e:
-                    print(f"⚠️  Error closing {server_name}: {e}")
+                    print(f"[warn] Error closing {server_name}: {e}")
             
             self._servers.clear()
             self._server_info.clear()

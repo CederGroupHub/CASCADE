@@ -23,7 +23,7 @@ try:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 except ImportError:
-    print("❌ Need to install MCP client library")
+    print("[error] Need to install MCP client library")
     print("Please run: pip install mcp")
     sys.exit(1)
 
@@ -39,7 +39,7 @@ def get_project_root():
 
 def get_workspace_server_params():
     project_root = get_project_root()
-    workspace_server_path = project_root / "mcp_servers_and_tools/workspace_server" / "build" / "index.js"
+    workspace_server_path = project_root / "mcp_servers_and_tools/workspace_server" / "src" / "workspace_mcp.py"
     temp_code_dir = project_root / "deep_solver_benchmark" / "temp_code"
     saved_files_dir = project_root / "deep_solver_benchmark" / "saved_code"
     venv_path = project_root / ".venv"
@@ -54,13 +54,11 @@ def get_workspace_server_params():
     print(f"  temp_code_dir: {temp_code_dir}")
     print(f"  saved_files_dir: {saved_files_dir}")
     print(f"  venv_path: {venv_path}")
-    
-    # Prefer user-space Node 18+ via nvm if available
-    nvm_node = Path.home() / ".nvm" / "versions" / "node" / "v18.20.8" / "bin" / "node"
-    node_cmd = str(nvm_node) if nvm_node.exists() else "node"
+    # Use the same Python interpreter this process is running under
+    python_cmd = sys.executable or "python3"
     
     return StdioServerParameters(
-        command=node_cmd,
+        command=python_cmd,
         args=[str(workspace_server_path)],
         cwd=str(project_root),
         env={
@@ -71,16 +69,14 @@ def get_workspace_server_params():
             "VENV_PATH": str(venv_path),
             "PROJECT_ROOT": str(project_root),  # Explicitly set project root
             "FORBIDDEN_PATH": str(project_root / "benchmark_tasks_and_results"),  # Set forbidden path
-            "MCP_QUIET": "1",
-            "NODE_ENV": "production"
-        }
+            "MCP_QUIET": "1"}
     )
 
 async def test_check_installed_packages(session: ClientSession):
     print("\n=== Testing check_installed_packages ===")
     try:
         result = await session.call_tool("check_installed_packages", {})
-        print("✓ check_installed_packages result:")
+        print("check_installed_packages result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         print(f"  Environment Type: {response_data.get('env_type')}")
@@ -99,14 +95,14 @@ async def test_check_installed_packages(session: ClientSession):
             print("  No packages found")
             
     except Exception as e:
-        print(f"❌ check_installed_packages error: {e}")
+        print(f"[error] check_installed_packages error: {e}")
 
 async def test_install_dependencies(session: ClientSession, packages):
     print(f"\n=== Testing install_dependencies ===")
     print(f"Installing packages: {packages}")
     try:
         result = await session.call_tool("install_dependencies", {"packages": packages})
-        print("✓ install_dependencies result:")
+        print("install_dependencies result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         if response_data.get('output'):
@@ -117,14 +113,14 @@ async def test_install_dependencies(session: ClientSession, packages):
             print(f"  Error: {response_data.get('error')}")
             
     except Exception as e:
-        print(f"❌ install_dependencies error: {e}")
+        print(f"[error] install_dependencies error: {e}")
 
 async def test_check_package_version(session: ClientSession, package_names):
     print(f"\n=== Testing check_package_version ===")
     print(f"Checking packages: {package_names}")
     try:
         result = await session.call_tool("check_package_version", {"packages": package_names})
-        print("✓ check_package_version result:")
+        print("check_package_version result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         print(f"  Environment Type: {response_data.get('env_type')}")
@@ -141,7 +137,7 @@ async def test_check_package_version(session: ClientSession, package_names):
             print()
             
     except Exception as e:
-        print(f"❌ check_package_version error: {e}")
+        print(f"[error] check_package_version error: {e}")
 
 async def test_execute_code(session: ClientSession, code, filename=None):
     print(f"\n=== Testing execute_code ===")
@@ -155,7 +151,7 @@ async def test_execute_code(session: ClientSession, code, filename=None):
             args["filename"] = filename
             
         result = await session.call_tool("execute_code", args)
-        print("✓ execute_code result:")
+        print("execute_code result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         print(f"  File Path: {response_data.get('file_path')}")
@@ -167,7 +163,7 @@ async def test_execute_code(session: ClientSession, code, filename=None):
         return result
             
     except Exception as e:
-        print(f"❌ execute_code error: {e}")
+        print(f"[error] execute_code error: {e}")
         return None
 
 async def test_read_file(session: ClientSession, file_path):
@@ -175,7 +171,7 @@ async def test_read_file(session: ClientSession, file_path):
     print(f"Reading file: {file_path}")
     try:
         result = await session.call_tool("read_file", {"file_path": file_path})
-        print("✓ read_file result:")
+        print("read_file result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         if response_data.get('content'):
@@ -186,7 +182,7 @@ async def test_read_file(session: ClientSession, file_path):
             print(f"  Error: {response_data.get('error')}")
             
     except Exception as e:
-        print(f"❌ read_file error: {e}")
+        print(f"[error] read_file error: {e}")
 
 async def test_save_file(session: ClientSession, content, filename):
     print(f"\n=== Testing save_file ===")
@@ -194,7 +190,7 @@ async def test_save_file(session: ClientSession, content, filename):
     print(f"Content: {content[:100]}...")
     try:
         result = await session.call_tool("save_file", {"content": content, "filename": filename})
-        print("✓ save_file result:")
+        print("save_file result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         print(f"  File Path: {response_data.get('file_path')}")
@@ -202,7 +198,7 @@ async def test_save_file(session: ClientSession, content, filename):
             print(f"  Error: {response_data.get('error')}")
             
     except Exception as e:
-        print(f"❌ save_file error: {e}")
+        print(f"[error] save_file error: {e}")
 
 async def test_execute_shell_command(session: ClientSession, command, working_dir=None):
     print(f"\n=== Testing execute_shell_command ===")
@@ -215,7 +211,7 @@ async def test_execute_shell_command(session: ClientSession, command, working_di
             args["working_dir"] = working_dir
             
         result = await session.call_tool("execute_shell_command", args)
-        print("✓ execute_shell_command result:")
+        print("execute_shell_command result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         if response_data.get('stdout'):
@@ -226,7 +222,7 @@ async def test_execute_shell_command(session: ClientSession, command, working_di
             print(f"  Error: {response_data.get('error')}")
             
     except Exception as e:
-        print(f"❌ execute_shell_command error: {e}")
+        print(f"[error] execute_shell_command error: {e}")
 
 async def test_create_and_execute_script(session: ClientSession, script_content, filename):
     print(f"\n=== Testing create_and_execute_script ===")
@@ -234,7 +230,7 @@ async def test_create_and_execute_script(session: ClientSession, script_content,
     print(f"Script content: {script_content[:100]}...")
     try:
         result = await session.call_tool("create_and_execute_script", {"script_content": script_content, "filename": filename})
-        print("✓ create_and_execute_script result:")
+        print("create_and_execute_script result:")
         response_data = json.loads(result.content[0].text)
         print(f"  Status: {response_data.get('status')}")
         print(f"  Script Path: {response_data.get('script_path')}")
@@ -246,17 +242,18 @@ async def test_create_and_execute_script(session: ClientSession, script_content,
             print(f"  Error: {response_data.get('error')}")
             
     except Exception as e:
-        print(f"❌ create_and_execute_script error: {e}")
+        print(f"[error] create_and_execute_script error: {e}")
 
 async def main():
-    print("🚀 Starting workspace-server functionality test")
+    print("Starting workspace-server functionality test")
     
     server_params = get_workspace_server_params()
     
     try:
         async with stdio_client(server_params) as (read, write):
             async with ClientSession(read, write) as session:
-                print("✓ Successfully connected to workspace-server")
+                await session.initialize()
+                print("Successfully connected to workspace-server")
                 
                 # Test 1: Check installed packages
                 await test_check_installed_packages(session)
@@ -278,7 +275,7 @@ print(f"Python executable: {sys.executable}")"""
                 
                 # Test 5: File operations
                 print("\n" + "="*60)
-                print("📁 Testing File Operations")
+                print("Testing File Operations")
                 print("="*60)
                 
                 # Test read_file - read README.md
@@ -296,11 +293,11 @@ Content includes:
                 
                 # Test 6: Shell operations
                 print("\n" + "="*60)
-                print("🐚 Testing Shell Operations")
+                print("Testing Shell Operations")
                 print("="*60)
                 
                 # Test execute_shell_command - find file, the default working directory is the project root
-                await test_execute_shell_command(session, "find . -name 'index.ts' -type f")
+                await test_execute_shell_command(session, "find . -name 'workspace_mcp.py' -type f -path '*/workspace_server/*'")
                 
                 # Test execute_shell_command - list directory
                 await test_execute_shell_command(session, "ls -la src/", "mcp_servers_and_tools/workspace_server")
@@ -315,14 +312,13 @@ echo "Current directory: $(pwd)"
 echo "Current user: $(whoami)"
 echo "System info: $(uname -a)"
 echo "Python version: $(python3 --version)"
-echo "Node version: $(node --version)"
 echo "=== Script completed ==="'''
                 await test_create_and_execute_script(session, script_content, "test_system_info.sh")
                 
-                print("\n🎉 All tests completed!")
+                print("\nAll tests completed!")
                 
     except Exception as e:
-        print(f"❌ Test failed: {e}")
+        print(f"[error] Test failed: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)
@@ -331,7 +327,7 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\n⚠️  Test interrupted by user")
+        print("\n[warn]  Test interrupted by user")
     except Exception as e:
-        print(f"\n❌ Unexpected error: {e}")
+        print(f"\n[error] Unexpected error: {e}")
         sys.exit(1)

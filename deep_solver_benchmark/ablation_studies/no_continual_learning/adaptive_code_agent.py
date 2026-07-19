@@ -67,7 +67,7 @@ async def create_adaptive_code_agent() -> AdaptiveCodeAgent:
         return agent
         
     except Exception as e:
-        print(f"❌ Error creating adaptive code agent: {e}")
+        print(f"[error] Error creating adaptive code agent: {e}")
         raise
 
 

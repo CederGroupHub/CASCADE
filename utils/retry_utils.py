@@ -24,13 +24,13 @@ async def retry_with_backoff(
         except Exception as e:
             last_exception = e
             if attempt < max_retries - 1:
-                print(f"❌ Attempt {attempt + 1} failed: {str(e)}")
-                print(f"🔄 Retrying in {delay} seconds... (attempt {attempt + 2}/{max_retries})")
+                print(f"[error] Attempt {attempt + 1} failed: {str(e)}")
+                print(f"Retrying in {delay} seconds... (attempt {attempt + 2}/{max_retries})")
                 await asyncio.sleep(delay)
                 delay = min(delay * backoff_factor, max_delay)
             else:
-                print(f"❌ Final attempt failed: {str(e)}")
-                print(f"🚫 All {max_retries} attempts exhausted")
+                print(f"[error] Final attempt failed: {str(e)}")
+                print(f"All {max_retries} attempts exhausted")
                 raise last_exception
 
 async def call_tool_with_retry(
@@ -127,11 +127,11 @@ async def retry_mcp_server_connect(server, max_retries: int = 3) -> None:
             error_type = type(e).__name__
             
             if attempt < max_retries - 1:
-                print(f"❌ MCP server '{server.name}' connection failed: {error_type} - {str(e)}")
-                print(f"🔄 Retrying connection to '{server.name}' in {delay} seconds... (attempt {attempt + 2}/{max_retries})")
+                print(f"[error] MCP server '{server.name}' connection failed: {error_type} - {str(e)}")
+                print(f"Retrying connection to '{server.name}' in {delay} seconds... (attempt {attempt + 2}/{max_retries})")
                 await asyncio.sleep(delay)
                 delay = min(delay * 2.0, 32.0)  # Exponential backoff
             else:
-                print(f"❌ MCP server '{server.name}' final connection attempt failed: {error_type} - {str(e)}")
-                print(f"🚫 All {max_retries} connection attempts to '{server.name}' failed")
+                print(f"[error] MCP server '{server.name}' final connection attempt failed: {error_type} - {str(e)}")
+                print(f"All {max_retries} connection attempts to '{server.name}' failed")
                 raise last_exception

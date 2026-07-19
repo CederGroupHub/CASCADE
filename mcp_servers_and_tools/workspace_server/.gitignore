@@ -1,4 +1,6 @@
-node_modules/
+__pycache__/
+*.pyc
+*.egg-info/
 generated_code/
 saved_files/
 *.log

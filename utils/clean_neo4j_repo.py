@@ -57,18 +57,18 @@ async def clean_neo4j_all():
     from parse_repo_into_neo4j import DirectNeo4jExtractor
     extractor = DirectNeo4jExtractor(neo4j_uri, neo4j_user, neo4j_password)
     await extractor.initialize()
-    print("✓ Successfully connected to Neo4j")
+    print("Successfully connected to Neo4j")
     async with extractor.driver.session() as session:
         print("Starting to clear code structure nodes (without user_id property)...")
         await session.run("MATCH (n) WHERE n.user_id IS NULL DETACH DELETE n")
-        print("✓ Code structure nodes and relationships have been cleared")
-        print("✓ Memory data (nodes with user_id) has been preserved")
-        print("\n💡 To clean memory data from conversational system:")
+        print("Code structure nodes and relationships have been cleared")
+        print("Memory data (nodes with user_id) has been preserved")
+        print("\nTo clean memory data from conversational system:")
         print("   • Check: python utils/clean_neo4j_memory.py --mode stats")
         print("   • Preview deletion: python utils/clean_neo4j_memory.py --mode memory")
         print("   • Actually clean: python utils/clean_neo4j_memory.py --mode memory --execute")
     await extractor.close()
-    print("\n✓ Database connection closed")
+    print("\nDatabase connection closed")
 
 def main():
     print("Clear Neo4j code structure data (research-server)")

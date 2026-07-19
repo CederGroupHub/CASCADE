@@ -241,7 +241,7 @@ class SolutionResearcherAgent(Agent):
             if self._servers_initialized:
                 # Always show connection info if message flag is reset
                 if not self._message_printed:
-                    print("\n✅ Solution researcher connected to MCP servers:")
+                    print("\nSolution researcher connected to MCP servers:")
                     for server in self.mcp_servers:
                         print(f"   • {server.name}")
                     self._message_printed = True
@@ -278,7 +278,7 @@ class SolutionResearcherAgent(Agent):
                 servers.append(research_server)
                 
             except Exception as e:
-                print(f"⚠️  Research server failed: {e}")
+                print(f"[warn] Research server failed: {e}")
                 raise
             
             # Tavily Search Server
@@ -301,7 +301,7 @@ class SolutionResearcherAgent(Agent):
                 servers.append(tavily_server)
 
             except Exception as e:
-                print(f"⚠️  Tavily search unavailable: {e}")
+                print(f"[warn] Tavily search unavailable: {e}")
 
             # Memory Server
             try:
@@ -329,13 +329,13 @@ class SolutionResearcherAgent(Agent):
                 servers.append(memory_server)
 
             except Exception as e:
-                print(f"⚠️  Memory server unavailable: {e}")
+                print(f"[warn] Memory server unavailable: {e}")
 
             self.mcp_servers = servers
             self._servers_initialized = True
 
             # Always print the message when servers are first initialized
-            print("\n✅ Solution researcher connected to MCP servers:")
+            print("\nSolution researcher connected to MCP servers:")
             for server in self.mcp_servers:
                 print(f"   • {server.name}")
             self._message_printed = True

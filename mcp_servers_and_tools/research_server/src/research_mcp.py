@@ -157,7 +157,7 @@ async def research_lifespan(server: FastMCP) -> AsyncIterator[ResearchContext]:
             try:
                 repo_extractor = DirectNeo4jExtractor(neo4j_uri, neo4j_user, neo4j_password)
                 await repo_extractor.initialize()
-                # print("✓ Neo4j knowledge graph extractor initialized")
+                # print("Neo4j knowledge graph extractor initialized")
             except Exception as e:
                 logger.error(f"Failed to initialize Neo4j extractor: {e}")
                 repo_extractor = None
@@ -362,7 +362,7 @@ async def extract_code_from_url(ctx: Context, url: str = None, urls: list = None
         try:
             result = await asyncio.wait_for(extract_with_timeout(), timeout=EXTRACTION_TIMEOUT)
             elapsed_time = time.time() - start_time
-            # print(f"✅ Extraction completed in {elapsed_time:.2f} seconds")
+            # print(f"Extraction completed in {elapsed_time:.2f} seconds")
             return result
         except asyncio.TimeoutError:
             elapsed_time = time.time() - start_time
@@ -431,7 +431,7 @@ async def _extract_code_from_url_internal(ctx: Context, url: str = None, urls: l
                 }
             # 1. Check cache first
             if await check_extracted_code_exists(supabase_client, url):
-                # print(f"📋 Found cached extracted code for {url}")
+                # print(f"Found cached extracted code for {url}")
                 cached_code_blocks = await get_extracted_code_from_supabase(supabase_client, url)
                 if cached_code_blocks:
                     for block in cached_code_blocks:
@@ -445,7 +445,7 @@ async def _extract_code_from_url_internal(ctx: Context, url: str = None, urls: l
                         "cached": True
                     }
             # 2. Try single page extraction
-            # print(f"🔄 Extracting code from {url}...")
+            # print(f"Extracting code from {url}...")
             crawler = ctx.request_context.lifespan_context.crawler
             single_page_result = await _extract_code_single_page(crawler, url)
             try:
@@ -470,11 +470,11 @@ async def _extract_code_from_url_internal(ctx: Context, url: str = None, urls: l
                         return result_data
                     else:
                         # No code blocks found - try smart crawl as fallback
-                        # print(f"📍 No code blocks found with single page, trying smart crawl for {url}...")
+                        # print(f"No code blocks found with single page, trying smart crawl for {url}...")
                         pass
                 else:
                     # Single page crawl failed - try smart crawl
-                    # print(f"❌ Single page crawl failed for {url}, trying smart crawl...")
+                    # print(f"[error] Single page crawl failed for {url}, trying smart crawl...")
                     pass
             except (json.JSONDecodeError, KeyError) as e:
                 # print(f"Error parsing single page result: {e}")

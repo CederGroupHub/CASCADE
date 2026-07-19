@@ -25,7 +25,7 @@ __pycache__/
 # Benchmark data (not needed for running the app)
 benchmark_tasks_and_results/
 
-# Node modules (will be installed during build)
+# Node modules
 node_modules/
 
 # Temporary files

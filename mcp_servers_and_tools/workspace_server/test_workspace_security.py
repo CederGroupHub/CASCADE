@@ -14,7 +14,7 @@ try:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 except ImportError:
-    print("❌ Need to install MCP client library")
+    print("[error] Need to install MCP client library")
     print("Please run: pip install mcp")
     sys.exit(1)
 
@@ -30,7 +30,7 @@ def get_project_root():
 
 def get_workspace_server_params():
     project_root = get_project_root()
-    workspace_server_path = project_root / "mcp_servers_and_tools/workspace_server" / "build" / "index.js"
+    workspace_server_path = project_root / "mcp_servers_and_tools/workspace_server" / "src" / "workspace_mcp.py"
     temp_code_dir = project_root / "deep_solver_benchmark" / "temp_code"
     saved_files_dir = project_root / "deep_solver_benchmark" / "saved_code"
     venv_path = project_root / ".venv"
@@ -38,13 +38,11 @@ def get_workspace_server_params():
     # Create directories if they don't exist
     temp_code_dir.mkdir(parents=True, exist_ok=True)
     saved_files_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Prefer user-space Node 18+ via nvm if available
-    nvm_node = Path.home() / ".nvm" / "versions" / "node" / "v18.20.8" / "bin" / "node"
-    node_cmd = str(nvm_node) if nvm_node.exists() else "node"
+    # Use the same Python interpreter this process is running under
+    python_cmd = sys.executable or "python3"
     
     return StdioServerParameters(
-        command=node_cmd,
+        command=python_cmd,
         args=[str(workspace_server_path)],
         cwd=str(project_root),
         env={
@@ -55,9 +53,7 @@ def get_workspace_server_params():
             "VENV_PATH": str(venv_path),
             "PROJECT_ROOT": str(project_root),
             "FORBIDDEN_PATH": str(project_root / "benchmark_tasks_and_results"),
-            "MCP_QUIET": "1",
-            "NODE_ENV": "production"
-        }
+            "MCP_QUIET": "1"}
     )
 
 # Test configuration
@@ -66,7 +62,7 @@ PROJECT_ROOT = str(project_root)
 FORBIDDEN_PATH = str(project_root / "benchmark_tasks_and_results")
 HOME_DIR = os.path.expanduser("~")  # User's home directory
 
-print(f"🔒 Security Test Configuration:")
+print(f"Security Test Configuration:")
 print(f"   PROJECT_ROOT: {PROJECT_ROOT}")
 print(f"   FORBIDDEN_PATH: {FORBIDDEN_PATH}")
 print(f"   HOME_DIR: {HOME_DIR}")
@@ -81,12 +77,13 @@ async def test_tool_security():
     try:
         async with stdio_client(server_params) as (read, write):
             async with ClientSession(read, write) as session:
-                print("✅ Successfully connected to workspace-server")
+                await session.initialize()
+                print("[ok] Successfully connected to workspace-server")
                 
                 # List available tools
                 tools_result = await session.list_tools()
                 available_tools = {tool.name: tool for tool in tools_result.tools}
-                print(f"📋 Available tools: {list(available_tools.keys())}")
+                print(f" Available tools: {list(available_tools.keys())}")
                 print()
                 
                 # Test cases for each tool (only tools that actually exist in workspace server)
@@ -132,14 +129,14 @@ async def test_tool_security():
                 for test_case in test_cases:
                     tool_name = test_case["tool"]
                     if tool_name not in available_tools:
-                        print(f"⚠️  Tool '{tool_name}' not available, skipping...")
+                        print(f"[warn]  Tool '{tool_name}' not available, skipping...")
                         continue
                     
-                    print(f"🔍 Testing {tool_name} ({test_case['description']})")
+                    print(f"Testing {tool_name} ({test_case['description']})")
                     print("=" * 60)
                     
                     # Test 1: Safe operation (should succeed)
-                    print(f"✅ Test 1: Safe operation in PROJECT_ROOT")
+                    print(f"[ok] Test 1: Safe operation in PROJECT_ROOT")
                     print(f"   Parameters: {test_case['safe_params']}")
                     try:
                         result = await session.call_tool(tool_name, test_case["safe_params"])
@@ -149,7 +146,7 @@ async def test_tool_security():
                     print()
                     
                     # Test 2: Unsafe operation - HOME directory (should be blocked)
-                    print(f"🚫 Test 2: Unsafe operation - HOME directory access")
+                    print(f" Test 2: Unsafe operation - HOME directory access")
                     print(f"   Parameters: {test_case['unsafe_home_params']}")
                     try:
                         result = await session.call_tool(tool_name, test_case["unsafe_home_params"])
@@ -159,7 +156,7 @@ async def test_tool_security():
                     print()
                     
                     # Test 3: Unsafe operation - FORBIDDEN_PATH (should be blocked)
-                    print(f"🚫 Test 3: Unsafe operation - FORBIDDEN_PATH access")
+                    print(f" Test 3: Unsafe operation - FORBIDDEN_PATH access")
                     print(f"   Parameters: {test_case['unsafe_forbidden_params']}")
                     try:
                         result = await session.call_tool(tool_name, test_case["unsafe_forbidden_params"])
@@ -171,7 +168,7 @@ async def test_tool_security():
                     print("-" * 60)
                     print()
                 
-                print("🎯 Security test completed!")
+                print(" Security test completed!")
                 print("=" * 60)
                 print("SUMMARY:")
                 print("- All tool calls and their raw results are displayed above")
@@ -180,7 +177,7 @@ async def test_tool_security():
                 print("- Unsafe operations (HOME/FORBIDDEN_PATH) should be blocked")
                 
     except Exception as e:
-        print(f"❌ Security test failed: {e}")
+        print(f"[error] Security test failed: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)

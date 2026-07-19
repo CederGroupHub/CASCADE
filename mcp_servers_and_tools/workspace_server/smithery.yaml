@@ -53,5 +53,5 @@ startCommand:
       if (config.venvPath) env.VENV_PATH = config.venvPath;
       if (config.uvVenvPath) env.UV_VENV_PATH = config.uvVenvPath;
       
-      return {command:'node',args:['build/index.js'],env:env};
+      return {command:'python',args:['src/workspace_mcp.py'],env:env};
     }

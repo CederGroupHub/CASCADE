@@ -522,7 +522,7 @@ def extract_code_blocks(content: str, min_length: int = 3, url: str = None) -> L
     code_blocks = []
     # Detect content type and source
     content_type, doc_system, has_code = detect_content_type_and_source(content, url)
-    # print(f"🔍 Detected content type: {content_type}, doc system: {doc_system}, has code: {has_code}")
+    # print(f"Detected content type: {content_type}, doc system: {doc_system}, has code: {has_code}")
     # Handle based on content type
     if content_type == 'raw_code':
         # This is a raw code file (e.g., from GitHub raw URL)
@@ -540,12 +540,12 @@ def extract_code_blocks(content: str, min_length: int = 3, url: str = None) -> L
         if doc_system == 'github':
             # Check if this is raw JSON content (from raw GitHub URL)
             if content.strip().startswith('{') and '"cells"' in content[:1000]:
-                # print("🔍 Using Jupyter notebook JSON extractor for raw GitHub URL...")
+                # print("Using Jupyter notebook JSON extractor for raw GitHub URL...")
                 notebook_blocks = extract_jupyter_notebook_cells(content, min_length)
                 code_blocks.extend(notebook_blocks)
             else:
                 # GitHub-rendered Jupyter notebook HTML - fallback to markdown extraction
-                # print("🔍 Using markdown extraction for GitHub Jupyter HTML...")
+                # print("Using markdown extraction for GitHub Jupyter HTML...")
                 markdown_blocks = extract_markdown_code_blocks(content, min_length)
                 code_blocks.extend(markdown_blocks)
         else:
@@ -555,24 +555,24 @@ def extract_code_blocks(content: str, min_length: int = 3, url: str = None) -> L
     elif content_type == 'html' and has_code:
         # Priority extraction based on doc_system
         if doc_system == 'sphinx':  # This includes ReadTheDocs
-            # print("🔍 Using Sphinx/ReadTheDocs specific extractor...")
+            # print("Using Sphinx/ReadTheDocs specific extractor...")
             specific_blocks = extract_readthedocs_code_blocks(content, min_length)
             if specific_blocks:
                 code_blocks.extend(specific_blocks)
-                # print(f"✅ Sphinx/ReadTheDocs extractor found {len(specific_blocks)} blocks")
+                # print(f"Sphinx/ReadTheDocs extractor found {len(specific_blocks)} blocks")
             else:
                 # Fallback to general HTML extraction
-                # print("⚠️ Sphinx extractor found no blocks, falling back to general HTML...")
+                # print("[warn] Sphinx extractor found no blocks, falling back to general HTML...")
                 html_blocks = extract_html_code_blocks(content, doc_system)
                 code_blocks.extend(html_blocks)
         else:
             # General HTML extraction for other doc systems
-            # print("🔍 Using general HTML extractor...")
+            # print("Using general HTML extractor...")
             html_blocks = extract_html_code_blocks(content, doc_system)
             code_blocks.extend(html_blocks)
         # Final fallback: if still no blocks, try markdown extraction on HTML
         if not code_blocks:
-            # print("🔍 No HTML code blocks found, trying markdown extraction as last resort...")
+            # print("No HTML code blocks found, trying markdown extraction as last resort...")
             markdown_blocks = extract_markdown_code_blocks(content, min_length)
             code_blocks.extend(markdown_blocks)
     elif content_type == 'markdown':
@@ -587,7 +587,7 @@ def extract_code_blocks(content: str, min_length: int = 3, url: str = None) -> L
         code_blocks.extend(codebox_blocks)
     else:
         # For plain text or unknown content, try all extraction methods
-        # print("🔍 Unknown content type, trying all extraction methods...")
+        # print("Unknown content type, trying all extraction methods...")
         # Try markdown extraction first
         markdown_blocks = extract_markdown_code_blocks(content, min_length)
         code_blocks.extend(markdown_blocks)
@@ -601,7 +601,7 @@ def extract_code_blocks(content: str, min_length: int = 3, url: str = None) -> L
     # Add index to each block (no deduplication to preserve all code blocks)
     for i, block in enumerate(code_blocks):
         block['index'] = i + 1
-    # print(f"🎯 Total code blocks extracted: {len(code_blocks)}")
+    # print(f"Total code blocks extracted: {len(code_blocks)}")
     return code_blocks
 
 
@@ -1129,10 +1129,10 @@ async def save_extracted_code_to_supabase(
             return client.table("extracted_code").upsert(batch_data, on_conflict="url,index").execute()
         result = await asyncio.to_thread(_insert_batch)
         if result.data:
-            # print(f"✅ Successfully saved {len(result.data)}/{total_code_blocks_found} code blocks for {url}")
+            # print(f"Successfully saved {len(result.data)}/{total_code_blocks_found} code blocks for {url}")
             return True
         else:
-            # print(f"❌ Failed to save code blocks for {url}")
+            # print(f"[error] Failed to save code blocks for {url}")
             return False
     except Exception as e:
         print(f"Error saving extracted code to Supabase: {e}")
@@ -1165,7 +1165,7 @@ async def save_extracted_code_to_supabase(
                 except Exception as individual_error:
                     print(f"Failed to insert code block {i}: {individual_error}")
                     continue
-            print(f"✅ Fallback saved {success_count}/{len(extracted_code)} code blocks")
+            print(f"Fallback saved {success_count}/{len(extracted_code)} code blocks")
             return success_count > 0
         except Exception as fallback_error:
             print(f"Fallback insertion also failed: {fallback_error}")
@@ -1226,8 +1226,8 @@ async def clear_extracted_code_table(client: Client) -> bool:
         def _delete():
             return client.table("extracted_code").delete().neq("id", 0).execute()
         result = await asyncio.to_thread(_delete)
-        print(f"   ✅ Cleared {count} records from extracted_code table")
+        print(f"   Cleared {count} records from extracted_code table")
         return True
     except Exception as e:
-        print(f"   ❌ Error clearing extracted_code table: {e}")
+        print(f"   [error] Error clearing extracted_code table: {e}")
         return False

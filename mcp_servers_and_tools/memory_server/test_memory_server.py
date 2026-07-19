@@ -57,9 +57,9 @@ async def test_list_tools(session: ClientSession) -> None:
     expected_tools = ["search_memory", "save_to_memory"]
     for expected in expected_tools:
         if expected in tool_names:
-            print(f"  ✅ {expected} found")
+            print(f"  {expected} found")
         else:
-            print(f"  ❌ {expected} NOT found")
+            print(f"  [error] {expected} NOT found")
 
 
 async def test_save_memory(session: ClientSession, user_id: str) -> None:
@@ -122,7 +122,7 @@ async def main() -> None:
     missing_vars = [v for v in required_vars if not os.environ.get(v)]
 
     if missing_vars:
-        print(f"⚠️  Missing required environment variables: {missing_vars}")
+        print(f"[warn] Missing required environment variables: {missing_vars}")
         print("Please set these in your .env file")
         print("Continuing with limited testing...")
 
@@ -134,9 +134,9 @@ async def main() -> None:
     try:
         async with stdio_client(server_params) as (read, write):
             async with ClientSession(read, write) as session:
-                print("\n🚀 Initializing MCP session...")
+                print("\nInitializing MCP session...")
                 await session.initialize()
-                print("✅ Session initialized successfully")
+                print("Session initialized successfully")
 
                 # Run tests
                 await test_list_tools(session)
@@ -146,19 +146,19 @@ async def main() -> None:
                     await test_save_memory(session, test_user_id)
 
                     # Wait a moment for the save to complete
-                    print("\n⏳ Waiting for memory to be processed...")
+                    print("\n[wait] Waiting for memory to be processed...")
                     await asyncio.sleep(2)
 
                     await test_search_memory(session, test_user_id)
                 else:
-                    print("\n⚠️  Skipping data tests due to missing environment variables")
+                    print("\n[warn] Skipping data tests due to missing environment variables")
 
                 print("\n" + "=" * 60)
-                print("✅ All tests completed!")
+                print("All tests completed!")
                 print("=" * 60)
 
     except Exception as e:
-        print(f"\n❌ Error during testing: {e}")
+        print(f"\n[error] Error during testing: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)

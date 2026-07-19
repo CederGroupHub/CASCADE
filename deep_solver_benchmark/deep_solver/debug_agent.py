@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import logging
 from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
 from openai.types.shared import Reasoning
@@ -303,7 +304,7 @@ class DebugAgent(Agent):
         # Set up directories relative to workspace root
         self._temp_dir = os.path.join(workspace_root, "deep_solver_benchmark", "temp_code")
         self._saved_dir = os.path.join(workspace_root, "deep_solver_benchmark", "saved_code")
-        self._mcp_workspace_path = os.path.join(workspace_root, "mcp_servers_and_tools", "workspace_server", "build", "index.js")
+        self._mcp_workspace_path = os.path.join(workspace_root, "mcp_servers_and_tools", "workspace_server", "src", "workspace_mcp.py")
         self._venv_path = os.path.join(workspace_root, ".venv")
         
         # Create directories if they don't exist
@@ -322,7 +323,7 @@ class DebugAgent(Agent):
             if self._servers_initialized:
                 # Always show connection info if message flag is reset
                 if not self._message_printed:
-                    print(f"\n🐛 Debug Agent {self.agent_id} connected to MCP servers:")
+                    print(f"\nDebug Agent {self.agent_id} connected to MCP servers:")
                     for server in self.mcp_servers:
                         print(f"   • {server.name}")
                     self._message_printed = True
@@ -337,24 +338,11 @@ class DebugAgent(Agent):
             
             # Workspace Server
             try:
-                # Prefer user-space Node 18+ via nvm if available
-                nvm_dir = os.path.join(os.path.expanduser("~"), ".nvm", "versions", "node")
-                node_cmd = "node"
-                try:
-                    if os.path.isdir(nvm_dir):
-                        candidates = [d for d in os.listdir(nvm_dir) if d.startswith("v")]
-                        if candidates:
-                            latest = sorted(candidates, key=lambda s: [int(p) for p in s.lstrip('v').split('.')])[-1]
-                            maybe = os.path.join(nvm_dir, latest, "bin", "node")
-                            if os.path.exists(maybe):
-                                node_cmd = maybe
-                except Exception:
-                    pass
                 workspace_server_config = {
                     "name": "mcp_servers_and_tools/workspace_server",
                     "client_session_timeout_seconds": 500,
                     "params": {
-                        "command": node_cmd,
+                        "command": sys.executable,
                         "args": [self._mcp_workspace_path],
                         "env": {
                             "CODE_STORAGE_DIR": self._temp_dir,
@@ -364,7 +352,6 @@ class DebugAgent(Agent):
                             "PROJECT_ROOT": workspace_root,
                             "FORBIDDEN_PATH": os.path.join(workspace_root, "benchmark_tasks_and_results"),
                             "MCP_QUIET": "1",
-                            "NODE_ENV": "production",
                             "MP_API_KEY": os.getenv("MP_API_KEY", ""),
                         },
                     }
@@ -374,7 +361,7 @@ class DebugAgent(Agent):
                 servers.append(workspace_server)
                 
             except Exception as e:
-                print(f"❌ Workspace Server failed: {e}")
+                print(f"[error] Workspace Server failed: {e}")
                 raise
             
             # Tavily Search Server
@@ -396,7 +383,7 @@ class DebugAgent(Agent):
                 tavily_server = await get_or_create_mcp_server("tavily-search", tavily_server_config, working_dir=workspace_root)
                 servers.append(tavily_server)
             except Exception as e:
-                print(f"⚠️  Tavily search unavailable: {e}")
+                print(f"[warn] Tavily search unavailable: {e}")
 
             # Research Server
             try:
@@ -431,13 +418,13 @@ class DebugAgent(Agent):
                 research_server = await get_or_create_mcp_server("mcp_servers_and_tools/research_server", research_server_config, working_dir=workspace_root)
                 servers.append(research_server)
             except Exception as e:
-                print(f"⚠️  Research server unavailable: {e}")
+                print(f"[warn] Research server unavailable: {e}")
 
             self.mcp_servers = servers
             self._servers_initialized = True
 
             # Always print the message when servers are first initialized
-            print(f"\n🐛 Debug Agent {self.agent_id} connected to MCP servers:")
+            print(f"\nDebug Agent {self.agent_id} connected to MCP servers:")
             for server in self.mcp_servers:
                 print(f"   • {server.name}")
             self._message_printed = True

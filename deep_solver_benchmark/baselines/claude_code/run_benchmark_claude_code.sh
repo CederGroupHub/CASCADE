@@ -69,8 +69,8 @@ if [ "$ENABLE_TRACING" = "true" ]; then
 fi
 echo "=========================================="
 echo ""
-echo "📝 All output will be logged to: $LOG_FILE"
-echo "💡 You can monitor progress with: tail -f $LOG_FILE"
+echo "All output will be logged to: $LOG_FILE"
+echo "You can monitor progress with: tail -f $LOG_FILE"
 echo ""
 
 {
@@ -106,9 +106,9 @@ echo ""
     fi
 
     if [ $? -eq 0 ]; then
-      echo "✅ Benchmark $BENCH_NAME completed successfully"
+      echo "Benchmark $BENCH_NAME completed successfully"
     else
-      echo "❌ Benchmark $BENCH_NAME failed"
+      echo "[error] Benchmark $BENCH_NAME failed"
     fi
   done
 

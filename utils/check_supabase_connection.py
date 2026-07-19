@@ -13,17 +13,17 @@ print("="*80)
 connection_string = os.getenv('SUPABASE_DATABASE_URL')
 
 if not connection_string:
-    print("❌ SUPABASE_DATABASE_URL not set")
+    print("[error] SUPABASE_DATABASE_URL not set")
     exit(1)
 
 try:
-    print("\n1️⃣  Connecting to Supabase...")
+    print("\n1. Connecting to Supabase...")
     conn = psycopg2.connect(connection_string)
     cursor = conn.cursor()
-    print("✅ Connected successfully")
+    print("Connected successfully")
 
     # Check if conversational_memories table exists (check both public and vecs schemas)
-    print("\n2️⃣  Checking for 'conversational_memories' table...")
+    print("\n2. Checking for 'conversational_memories' table...")
 
     # Check in vecs schema (mem0 with Supabase uses vecs extension)
     cursor.execute("""
@@ -35,7 +35,7 @@ try:
 
     if results:
         for schema, table_name in results:
-            print(f"✅ Table '{table_name}' exists in schema '{schema}'")
+            print(f"Table '{table_name}' exists in schema '{schema}'")
 
             # Count records
             cursor.execute(f"SELECT COUNT(*) FROM {schema}.{table_name}")
@@ -51,12 +51,12 @@ try:
                 for row in cursor.fetchall():
                     print(f"   - {row[:3]}...")  # Show first 3 fields
     else:
-        print("❌ Table 'conversational_memories' does NOT exist in any schema")
+        print("[error] Table 'conversational_memories' does NOT exist in any schema")
         print("\n   Mem0 should create this table automatically.")
         print("   If it doesn't exist, mem0 might be failing silently.")
 
     # Check for mem0-related tables
-    print("\n3️⃣  Checking for other mem0 tables...")
+    print("\n3. Checking for other mem0 tables...")
     cursor.execute("""
         SELECT table_schema, table_name
         FROM information_schema.tables
@@ -73,10 +73,10 @@ try:
             count = cursor.fetchone()[0]
             print(f"   - {schema}.{table_name}: {count} records")
     else:
-        print("   ⚠️  No mem0-related tables found")
+        print("   [warn] No mem0-related tables found")
 
     # List all tables by schema
-    print("\n4️⃣  All tables by schema:")
+    print("\n4. All tables by schema:")
     cursor.execute("""
         SELECT table_schema, table_name
         FROM information_schema.tables
@@ -99,7 +99,7 @@ try:
     conn.close()
 
 except Exception as e:
-    print(f"❌ Error: {e}")
+    print(f"[error] Error: {e}")
     import traceback
     traceback.print_exc()
 

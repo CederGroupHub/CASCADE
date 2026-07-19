@@ -188,7 +188,7 @@ echo ""
 RESULT_JSON=$(echo "$OUTPUT" | sed -n '/CLAUDE_CODE_RESULT_START/,/CLAUDE_CODE_RESULT_END/p' | grep -v "CLAUDE_CODE_RESULT")
 
 if [ -z "$RESULT_JSON" ]; then
-    echo "❌ Failed to extract result from output"
+    echo "[error] Failed to extract result from output"
     exit 1
 fi
 

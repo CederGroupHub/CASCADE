@@ -22,7 +22,7 @@ def get_supabase_client() -> Client:
 
 def clear_supabase_tables(supabase_client):
     """Clear the extracted_code table in Supabase."""
-    print("🧹 Clearing Supabase tables...")
+    print("Clearing Supabase tables...")
     
     tables_to_clear = [
         # ("crawled_pages", "id", 0),
@@ -35,18 +35,18 @@ def clear_supabase_tables(supabase_client):
         try:
             result = supabase_client.table(table_name).delete().neq(id_column, neq_value).execute()
             count = len(result.data) if result.data else 0
-            print(f"   ✅ Cleared {count} records from {table_name} table")
+            print(f"   Cleared {count} records from {table_name} table")
         except Exception as e:
-            print(f"   ⚠️  Error clearing {table_name} table: {e}")
+            print(f"   [warn] Error clearing {table_name} table: {e}")
             try:
                 if id_column == "source_id":
                     result = supabase_client.table(table_name).delete().gte("created_at", "1970-01-01").execute()
                 else:
                     result = supabase_client.table(table_name).delete().gte(id_column, 0).execute()
                 count = len(result.data) if result.data else 0
-                print(f"   ✅ Cleared {table_name} table using alternative method ({count} records)")
+                print(f"   Cleared {table_name} table using alternative method ({count} records)")
             except Exception as e2:
-                print(f"   ❌ Failed to clear {table_name} table: {e2}")
+                print(f"   [error] Failed to clear {table_name} table: {e2}")
 
 def view_supabase_tables(supabase_client, limit: int = 10):
     """
@@ -56,7 +56,7 @@ def view_supabase_tables(supabase_client, limit: int = 10):
         supabase_client: Supabase client instance
         limit: Maximum number of records to show per table (default: 10)
     """
-    print("📊 Viewing Supabase tables contents...")
+    print("Viewing Supabase tables contents...")
     
     # Define table configurations with their primary key columns
     table_configs = [
@@ -102,7 +102,7 @@ def view_supabase_tables(supabase_client, limit: int = 10):
                 print("Table is empty")
                 
         except Exception as e:
-            print(f"❌ Error viewing {table_name} table: {e}")
+            print(f"[error] Error viewing {table_name} table: {e}")
 
 def get_table_statistics(supabase_client):
     """
@@ -111,7 +111,7 @@ def get_table_statistics(supabase_client):
     Args:
         supabase_client: Supabase client instance
     """
-    print("📈 Supabase tables statistics:")
+    print("Supabase tables statistics:")
     print("="*50)
     
     # Define table configurations with their primary key columns

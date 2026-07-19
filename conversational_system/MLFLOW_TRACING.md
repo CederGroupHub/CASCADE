@@ -62,7 +62,7 @@ ssh -f -N -L 8501:localhost:8501 -L 5001:localhost:5001 username@your_remote_ser
 
 Each conversation produces multiple traces:
 - **Individual API calls** (embedding/completion): Single span, shorter execution time
-- **Complete agent trace**: Multiple spans, contains full tool call hierarchy ⭐
+- **Complete agent trace**: Multiple spans, contains full tool call hierarchy 
 
 **How to quickly find the complete agent trace:**
 

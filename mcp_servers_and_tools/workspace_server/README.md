@@ -15,7 +15,7 @@ A specialized MCP server designed for comprehensive workspace management and cod
 
 ## Prerequisites
 
-- Node.js installed
+- Python 3.12 or higher
 - One of the following:
   - Conda installed with desired Conda environment created
   - Python virtualenv
@@ -29,31 +29,25 @@ A specialized MCP server designed for comprehensive workspace management and cod
 cd mcp_servers_and_tools/workspace_server
 ```
 
-2. Install the Node.js dependencies:
+2. Install the server and its dependencies:
 
 ```bash
-npm install
-```
-
-3. Build the project:
-
-```bash
-npm run build
+pip install .
 ```
 
 ## Configuration
 
 To configure the Workspace Server, add the following to your MCP servers configuration file:
 
-### Using Node.js
+### Using Python
 
 ```json
 {
   "mcpServers": {
     "workspace-server": {
-      "command": "node",
+      "command": "python",
       "args": [
-        "/path/to/mcp_servers_and_tools/workspace_server/build/index.js" 
+        "/path/to/mcp_servers_and_tools/workspace_server/src/workspace_mcp.py"
       ],
       "env": {
         "CODE_STORAGE_DIR": "/path/to/code/storage",

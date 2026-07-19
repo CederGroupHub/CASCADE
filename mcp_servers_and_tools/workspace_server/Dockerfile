@@ -1,28 +1,10 @@
-# Start with a Node.js base image
-FROM node:18-alpine AS builder
-# Create a directory for the app
-WORKDIR /app
-# Copy package.json and package-lock.json for installing dependencies
-COPY package.json package-lock.json ./
-# Install dependencies
-RUN npm install --ignore-scripts
-# Copy the rest of the application source code
-COPY . .
-# Build the project
-RUN npm run build
+FROM python:3.12-slim
 
-# Use the same Node.js base image for the final container
-FROM node:18-alpine
-# Set the working directory
 WORKDIR /app
-# Copy the build output and necessary files from the builder stage
-COPY --from=builder /app/build /app/build
-COPY --from=builder /app/package.json /app/package.json
-COPY --from=builder /app/package-lock.json /app/package-lock.json
-COPY --from=builder /app/node_modules /app/node_modules
 
-# Install Python and required tools
-RUN apk add --no-cache python3 py3-pip curl bash
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl bash \
+    && rm -rf /var/lib/apt/lists/*
 
 # Download and install uv using the official installer
 ADD https://astral.sh/uv/install.sh /uv-installer.sh
@@ -30,6 +12,11 @@ RUN sh /uv-installer.sh && rm /uv-installer.sh
 
 # Ensure the installed binary is on the PATH
 ENV PATH="/root/.local/bin:$PATH"
+
+# Install the server and its dependencies
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install --no-cache-dir .
 
 # Create required directories
 RUN mkdir -p /app/generated_code
@@ -50,4 +37,4 @@ ENV FORBIDDEN_PATH=/app/forbidden
 ENV PATH="/app/.venvs/ai/bin:$PATH"
 
 # Specify the command to run the Workspace Server
-ENTRYPOINT ["node", "build/index.js"]
+ENTRYPOINT ["python", "src/workspace_mcp.py"]

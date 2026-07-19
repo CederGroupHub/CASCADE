@@ -84,7 +84,7 @@ async def create_adaptive_debug_agent(agent_id: int = 1) -> AdaptiveDebugAgent:
         return agent
         
     except Exception as e:
-        print(f"❌ Error creating adaptive debug agent: {e}")
+        print(f"[error] Error creating adaptive debug agent: {e}")
         raise
 
 

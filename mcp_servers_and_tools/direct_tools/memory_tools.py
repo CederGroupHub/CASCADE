@@ -53,9 +53,9 @@ if MEM0_USE_LLM:
         }
     }
     config_dict["custom_fact_extraction_prompt"] = MATERIALS_SCIENCE_EXTRACTION_PROMPT
-    print(f"✅ Memory LLM ENABLED - Using {MEM0_LLM_MODEL} for intelligent extraction")
+    print(f"Memory LLM ENABLED - Using {MEM0_LLM_MODEL} for intelligent extraction")
 else:
-    print("ℹ️  Memory LLM DISABLED - Direct storage only (no extraction)")
+    print("Memory LLM DISABLED - Direct storage only (no extraction)")
 
 # Add graph store if enabled
 if ENABLE_GRAPH_MEMORY:
@@ -68,11 +68,11 @@ if ENABLE_GRAPH_MEMORY:
         },
         "custom_prompt": MATERIALS_SCIENCE_GRAPH_PROMPT
     }
-    print("✅ Graph memory ENABLED - Entity relationships will be tracked")
+    print("Graph memory ENABLED - Entity relationships will be tracked")
 else:
-    print("ℹ️  Graph memory DISABLED - Using vector-based memory only")
+    print("Graph memory DISABLED - Using vector-based memory only")
 
-print("✅ Custom materials science prompts ENABLED (vector + graph)")
+print("Custom materials science prompts ENABLED (vector + graph)")
 
 # Create global memory instance with custom prompt
 mem0 = Memory.from_config(config_dict)

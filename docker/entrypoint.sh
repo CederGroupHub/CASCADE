@@ -7,25 +7,25 @@ set -e
 # Activate virtual environment
 source /app/.venv/bin/activate
 
-echo "🚀 Starting CASCADE Conversational System..."
+echo "Starting CASCADE Conversational System..."
 
 # Clean up temp_code directory to avoid accumulation
 if [ -d "/app/temp_code" ]; then
-    echo "🧹 Cleaning up temp_code directory..."
+    echo "Cleaning up temp_code directory..."
     rm -rf /app/temp_code/*
 fi
 
 # Check required environment variables
 check_env_var() {
     if [ -z "${!1}" ]; then
-        echo "⚠️  Warning: $1 not set"
+        echo "[warn] Warning: $1 not set"
     else
-        echo "✅ $1 is configured"
+        echo "$1 is configured"
     fi
 }
 
 echo ""
-echo "📋 Checking environment variables..."
+echo "Checking environment variables..."
 check_env_var "OPENAI_API_KEY"
 check_env_var "SUPABASE_URL"
 check_env_var "SUPABASE_SERVICE_KEY"
@@ -39,10 +39,10 @@ echo ""
 # Set default Neo4j URI if not provided (for docker-compose network)
 if [ -z "$NEO4J_URI" ]; then
     export NEO4J_URI="bolt://neo4j:7687"
-    echo "📌 Using default NEO4J_URI: $NEO4J_URI"
+    echo "Using default NEO4J_URI: $NEO4J_URI"
 fi
 
-echo "🌐 Starting application..."
+echo "Starting application..."
 echo "   Access the UI at: http://localhost:8501"
 echo ""
 

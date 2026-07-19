@@ -27,7 +27,7 @@ try:
     MLFLOW_AVAILABLE = True
 except ImportError:
     MLFLOW_AVAILABLE = False
-    print("⚠️  MLflow not available - tracing disabled")
+    print("[warn] MLflow not available - tracing disabled")
 
 # Add project root to path for imports
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -75,7 +75,7 @@ class DeepSolver:
             if self._initialized:
                 return
 
-            print("🔧 Initializing DeepSolver agents...")
+            print("Initializing DeepSolver agents...")
 
             # Create agents (they already have search_memory built-in)
             self.solution_researcher = await create_solution_researcher_agent()
@@ -84,7 +84,7 @@ class DeepSolver:
             self.output_processor = await create_output_processor_agent()
 
             self._initialized = True
-            print("✅ DeepSolver agents initialized")
+            print("DeepSolver agents initialized")
 
     async def solve(
         self,
@@ -109,7 +109,7 @@ class DeepSolver:
         # Ensure agents are initialized
         await self._initialize_agents()
 
-        print(f"\n🚀 DeepSolver starting workflow for query: {query[:100]}...")
+        print(f"\nDeepSolver starting workflow for query: {query[:100]}...")
 
         workflow_start_time = time.time()
 
@@ -118,7 +118,7 @@ class DeepSolver:
         try:
             # Phase 1: Solution Research
             # Autolog will automatically capture tool calls within this agent
-            print("📚 Phase 1: Solution Research...")
+            print("Phase 1: Solution Research...")
             phase1_start = time.time()
 
             solution_input = f"User ID: {user_id}\nQuery: {query}"
@@ -130,11 +130,11 @@ class DeepSolver:
 
             solution_data = solution_result.final_output
             phase1_time = time.time() - phase1_start
-            print(f"   ✓ Research complete. Packages needed: {solution_data.required_packages}")
+            print(f"   Research complete. Packages needed: {solution_data.required_packages}")
 
             # Phase 2: Code Execution
             # Autolog will automatically capture this agent call
-            print("💻 Phase 2: Code Execution...")
+            print("Phase 2: Code Execution...")
             phase2_start = time.time()
 
             code_input = (
@@ -155,7 +155,7 @@ class DeepSolver:
 
             # Phase 3: Debugging (if needed)
             if code_data.needs_debugging:
-                print("🐛 Phase 3: Debugging (3 parallel agents)...")
+                print("Phase 3: Debugging (3 parallel agents)...")
                 phase3_start = time.time()
 
                 debug_input = (
@@ -172,27 +172,27 @@ class DeepSolver:
                 ]
                 debug_results = await asyncio.gather(*debug_tasks, return_exceptions=True)
 
-                print("   ✓ Debugging complete")
+                print("   Debugging complete")
 
                 # Validate debug results
                 valid_results = []
                 for i, result in enumerate(debug_results):
                     if isinstance(result, Exception):
-                        print(f"   ⚠️ Debug agent {i+1} failed: {str(result)}")
+                        print(f"   [warn] Debug agent {i+1} failed: {str(result)}")
                         continue
                     if result and hasattr(result, 'final_output'):
                         valid_results.append(result.final_output)
                     else:
-                        print(f"   ⚠️ Debug agent {i+1} returned invalid output")
+                        print(f"   [warn] Debug agent {i+1} returned invalid output")
 
                 if not valid_results:
                     raise ValueError("All debug agents failed to produce valid output")
 
-                print(f"   ✓ {len(valid_results)}/{len(debug_results)} debug agents succeeded")
+                print(f"   {len(valid_results)}/{len(debug_results)} debug agents succeeded")
                 phase3_time = time.time() - phase3_start
 
                 # Phase 4: Output Processing (from debug results)
-                print("📊 Phase 4: Processing debug results...")
+                print("Phase 4: Processing debug results...")
                 phase4_start = time.time()
 
                 debug_result_texts = []
@@ -218,10 +218,10 @@ class DeepSolver:
                 phase4_time = time.time() - phase4_start
 
             else:
-                print("✅ Phase 3: Code executed successfully, no debugging needed")
+                print("Phase 3: Code executed successfully, no debugging needed")
 
                 # Phase 4: Output Processing (from successful execution)
-                print("📊 Phase 4: Processing successful execution...")
+                print("Phase 4: Processing successful execution...")
                 phase4_start = time.time()
 
                 processor_input = (
@@ -241,7 +241,7 @@ class DeepSolver:
                 phase4_time = time.time() - phase4_start
 
             workflow_time = time.time() - workflow_start_time
-            print("✅ DeepSolver workflow complete!\n")
+            print("DeepSolver workflow complete!\n")
 
             # Return FinalResult
             return {
@@ -254,7 +254,7 @@ class DeepSolver:
 
         except Exception as e:
             workflow_time = time.time() - workflow_start_time
-            print(f"❌ DeepSolver error: {str(e)}")
+            print(f"[error] DeepSolver error: {str(e)}")
 
             return {
                 "success": False,
@@ -318,7 +318,7 @@ async def solve_with_deep_solver(
         return result
 
     except asyncio.TimeoutError:
-        print(f"⏱️ DeepSolver timeout after {TIMEOUT_SECONDS} seconds (30 minutes)")
+        print(f"[time] DeepSolver timeout after {TIMEOUT_SECONDS} seconds (30 minutes)")
 
         # Return friendly timeout message instead of crashing
         return {

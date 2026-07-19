@@ -21,14 +21,14 @@ try:
     from mcp.client.stdio import stdio_client
     from mcp.types import TextContent
 except ImportError:
-    print("❌ Need to install MCP client library")
+    print("[error] Need to install MCP client library")
     print("Please run: pip install mcp")
     sys.exit(1)
 
 async def test_quick_introspect():
     """Test quick_introspect tool with provided code content"""
     
-    print("🚀 Starting quick_introspect test...")
+    print("Starting quick_introspect test...")
     
     # Code content to test
     code_content = """import os
@@ -61,10 +61,10 @@ from pymatgen.core import composition"""
         
         async with stdio_client(server_params) as (read, write):
             async with ClientSession(read, write) as session:
-                print("✓ Successfully connected to MCP server")
+                print("Successfully connected to MCP server")
                 
                 # Get server information (optional)
-                print("\n📋 Getting server information...")
+                print("\nGetting server information...")
                 try:
                     info = await session.initialize()
                     server_name = getattr(info, 'server_name', 'Unknown')
@@ -72,10 +72,10 @@ from pymatgen.core import composition"""
                     print(f"Server name: {server_name}")
                     print(f"Server version: {server_version}")
                 except Exception as e:
-                    print(f"⚠️  Failed to get server information: {e}")
+                    print(f"[warn] Failed to get server information: {e}")
 
                 # Test 1: quick_introspect tool with code_content
-                print("\n🧠 Test 1: quick_introspect with code_content...")
+                print("\nTest 1: quick_introspect with code_content...")
                 print(f"Code content to analyze:")
                 print("-" * 40)
                 print(code_content)
@@ -93,7 +93,7 @@ from pymatgen.core import composition"""
                     if qi_result.content:
                         try:
                             qi_data = json.loads(qi_result.content[0].text)
-                            print("✓ quick_introspect result:")
+                            print("quick_introspect result:")
                             print(f"  Success: {qi_data.get('success')}")
                             report = qi_data.get("report", "")
                             print("  Report:")
@@ -102,14 +102,14 @@ from pymatgen.core import composition"""
                             print("  Raw quick_introspect result:")
                             print(qi_result.content[0].text)
                     else:
-                        print("  ⚠️  No return result from quick_introspect")
+                        print("  [warn] No return result from quick_introspect")
                 except Exception as e:
-                    print(f"  ❌ quick_introspect failed: {e}")
+                    print(f"  [error] quick_introspect failed: {e}")
                     import traceback
                     traceback.print_exc()
 
                 # Test 2: quick_introspect with repo_hint and method_hint (no code_content)
-                print("\n🧠 Test 2: quick_introspect with repo_hint and method_hint...")
+                print("\nTest 2: quick_introspect with repo_hint and method_hint...")
                 print("Testing: package_path='mp_api', method_hint='search'")
                 
                 try:
@@ -124,7 +124,7 @@ from pymatgen.core import composition"""
                     if qi_result_2.content:
                         try:
                             qi_data_2 = json.loads(qi_result_2.content[0].text)
-                            print("✓ quick_introspect result:")
+                            print("quick_introspect result:")
                             print(f"  Success: {qi_data_2.get('success')}")
                             report_2 = qi_data_2.get("report", "")
                             print("  Report:")
@@ -133,9 +133,9 @@ from pymatgen.core import composition"""
                             print("  Raw quick_introspect result:")
                             print(qi_result_2.content[0].text)
                     else:
-                        print("  ⚠️  No return result from quick_introspect")
+                        print("  [warn] No return result from quick_introspect")
                 except Exception as e:
-                    print(f"  ❌ quick_introspect failed: {e}")
+                    print(f"  [error] quick_introspect failed: {e}")
                     import traceback
                     traceback.print_exc()
 
@@ -144,7 +144,7 @@ from pymatgen.core import composition"""
                 print("="*60)
                 
     except Exception as e:
-        print(f"❌ Error occurred during testing: {e}")
+        print(f"[error] Error occurred during testing: {e}")
         import traceback
         traceback.print_exc()
 

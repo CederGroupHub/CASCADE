@@ -42,7 +42,7 @@ if not os.getenv("_TEMP_CODE_CLEANED"):
                     item.unlink()
                 else:
                     shutil.rmtree(item)
-        print(f"🧹 Cleaned up temp_code directory: {temp_code_dir}")
+        print(f"Cleaned up temp_code directory: {temp_code_dir}")
     os.environ["_TEMP_CODE_CLEANED"] = "1"
 
 # Now import other modules
@@ -62,9 +62,9 @@ try:
     mlflow.openai.autolog(disable=False, log_traces=True)
     mlflow.tracing.enable()
     mlflow.set_experiment("conversational_system")
-    print(f"✅ MLflow tracing enabled at {mlflow_uri}")
+    print(f"MLflow tracing enabled at {mlflow_uri}")
 except Exception as e:
-    print(f"⚠️  MLflow tracing not available: {e}")
+    print(f"[warn] MLflow tracing not available: {e}")
 
 # Import our components
 from conversational_system.core.orchestrator import create_orchestrator
@@ -80,8 +80,8 @@ supabase_url = os.environ.get("SUPABASE_URL", "")
 supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY", "")
 
 if not supabase_url or not supabase_key:
-    st.error("⚠️ Supabase credentials not configured. Please set SUPABASE_URL and SUPABASE_SERVICE_KEY in .env file")
-    st.info("💡 To set up Supabase, please refer to the QUICKSTART.md guide")
+    st.error("[warn] Supabase credentials not configured. Please set SUPABASE_URL and SUPABASE_SERVICE_KEY in .env file")
+    st.info("To set up Supabase, please refer to the QUICKSTART.md guide")
     st.stop()
 
 supabase_client: Client = create_client(supabase_url, supabase_key)
@@ -89,7 +89,6 @@ supabase_client: Client = create_client(supabase_url, supabase_key)
 # Page configuration
 st.set_page_config(
     page_title="CASCADE",
-    page_icon="🧪",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -127,7 +126,7 @@ def sign_up(email: str, password: str, full_name: str):
             st.rerun()
         return response
     except Exception as e:
-        st.error(f"❌ Error signing up: {str(e)}")
+        st.error(f"[error] Error signing up: {str(e)}")
         return None
 
 
@@ -144,7 +143,7 @@ def sign_in(email: str, password: str):
             st.rerun()
         return response
     except Exception as e:
-        st.error(f"❌ Error signing in: {str(e)}")
+        st.error(f"[error] Error signing in: {str(e)}")
         return None
 
 
@@ -156,7 +155,7 @@ def sign_out():
         st.session_state.user = None
         st.session_state.logout_requested = True
     except Exception as e:
-        st.error(f"❌ Error signing out: {str(e)}")
+        st.error(f"[error] Error signing out: {str(e)}")
 
 
 # Initialize session state
@@ -212,7 +211,7 @@ def main():
 
     # Sidebar for authentication and settings
     with st.sidebar:
-        st.title("🧪 CASCADE")
+        st.title("CASCADE")
 
         if not st.session_state.authenticated:
             # Login/Signup tabs
@@ -228,7 +227,7 @@ def main():
                     if login_email and login_password:
                         sign_in(login_email, login_password)
                     else:
-                        st.warning("⚠️ Please enter both email and password")
+                        st.warning("[warn] Please enter both email and password")
 
             with tab2:
                 st.subheader("Sign Up")
@@ -241,14 +240,14 @@ def main():
                     if signup_email and signup_password and signup_name:
                         response = sign_up(signup_email, signup_password, signup_name)
                         if response and response.user:
-                            st.success("✅ Sign up successful! Please check your email to confirm.")
+                            st.success("Sign up successful! Please check your email to confirm.")
                     else:
-                        st.warning("⚠️ Please fill in all fields")
+                        st.warning("[warn] Please fill in all fields")
 
         else:
             # User is authenticated
             user = st.session_state.user
-            st.success(f"👤 Logged in as: {user.email}")
+            st.success(f"Logged in as: {user.email}")
             st.button("Logout", on_click=sign_out, key="logout_btn")
 
             st.divider()
@@ -256,7 +255,7 @@ def main():
             # =====================================================
             # Saved Conversations Section
             # =====================================================
-            st.subheader("⭐ Saved Conversations")
+            st.subheader("Saved Conversations")
 
             # Get database path
             if st.session_state.conversation_session:
@@ -270,7 +269,7 @@ def main():
 
                 if saved_sessions:
                     # Use expander for saved conversations
-                    with st.expander(f"📌 {len(saved_sessions)} Saved", expanded=True):
+                    with st.expander(f"{len(saved_sessions)} Saved", expanded=True):
                         for session_data in saved_sessions:
                             session_id = session_data["session_id"]
                             custom_title = session_data["custom_title"]
@@ -299,7 +298,7 @@ def main():
                             col1, col2 = st.columns([4, 1])
 
                             with col1:
-                                button_label = f"{'🟢' if is_current else '⭐'} {display_title[:40]}"
+                                button_label = f"{'[current]' if is_current else '[saved]'} {display_title[:40]}"
                                 if st.button(
                                     button_label,
                                     key=f"load_saved_{session_id}",
@@ -324,33 +323,33 @@ def main():
                                     st.session_state.improvement_mode = False
                                     st.session_state.continue_mode = False
 
-                                    st.success("✅ Loaded saved conversation")
+                                    st.success("Loaded saved conversation")
                                     st.rerun()
 
                             with col2:
                                 # Unsave button
-                                if st.button("☆", key=f"unsave_{session_id}", help="Remove from saved"):
+                                if st.button("Unsave", key=f"unsave_{session_id}", help="Remove from saved"):
                                     ConversationSessionManager.toggle_saved_status(session_id, False, db_path)
                                     st.success("Removed from saved")
                                     st.rerun()
 
                             # Show notes if present
                             if notes:
-                                st.caption(f"📝 {notes[:50]}{'...' if len(notes) > 50 else ''}")
+                                st.caption(f"{notes[:50]}{'...' if len(notes) > 50 else ''}")
 
                 else:
                     st.info("No saved conversations yet")
 
             except Exception as e:
-                st.error(f"❌ Error loading saved sessions: {e}")
+                st.error(f"[error] Error loading saved sessions: {e}")
 
             st.divider()
 
             # Conversation History section
-            st.subheader("📚 Conversation History")
+            st.subheader("Conversation History")
 
             # New Conversation button
-            if st.button("➕ New Conversation", key="new_conv_btn", use_container_width=True):
+            if st.button("New Conversation", key="new_conv_btn", use_container_width=True):
                 # Create new session with timestamp
                 new_session_id = f"session_{user.id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
                 db_path = CONVERSATIONS_DB_PATH
@@ -366,7 +365,7 @@ def main():
                 st.session_state.current_solution = None
                 st.session_state.improvement_mode = False
                 st.session_state.continue_mode = False
-                st.success("✅ New conversation started!")
+                st.success("New conversation started!")
                 st.rerun()
 
             # List previous sessions
@@ -452,9 +451,9 @@ def main():
                                 with col1:
                                     # Create button label
                                     if is_current:
-                                        button_label = f"🟢 {preview_text} ({msg_count} msgs)"
+                                        button_label = f"{preview_text} ({msg_count} msgs)"
                                     else:
-                                        button_label = f"💬 {preview_text} ({msg_count} msgs)"
+                                        button_label = f"{preview_text} ({msg_count} msgs)"
 
                                     # Session button
                                     if st.button(
@@ -481,14 +480,14 @@ def main():
                                         st.session_state.improvement_mode = False
                                         st.session_state.continue_mode = False
 
-                                        st.success(f"✅ Loaded session with {msg_count} messages")
+                                        st.success(f"Loaded session with {msg_count} messages")
                                         st.rerun()
 
                                 with col2:
                                     # Star/unstar button
-                                    star_icon = "⭐" if is_saved else "☆"
+                                    star_label = "Unsave" if is_saved else "Save"
                                     star_help = "Remove from saved" if is_saved else "Save conversation"
-                                    if st.button(star_icon, key=f"star_{session_id}", help=star_help):
+                                    if st.button(star_label, key=f"star_{session_id}", help=star_help):
                                         ConversationSessionManager.toggle_saved_status(session_id, not is_saved, db_path)
                                         st.success(f"{'Saved' if not is_saved else 'Unsaved'} conversation")
                                         st.rerun()
@@ -496,19 +495,19 @@ def main():
                     st.info("No previous conversations yet")
 
             except Exception as e:
-                st.error(f"❌ Error loading sessions: {e}")
+                st.error(f"[error] Error loading sessions: {e}")
 
             st.divider()
 
             # Session info
-            st.subheader("📊 Session Info")
+            st.subheader("Session Info")
             if st.session_state.conversation_session:
                 session_info = st.session_state.conversation_session.get_session_info()
                 st.caption(f"Session ID: {session_info['session_id'][:8]}...")
                 st.caption(f"Idle time: {int(session_info['idle_time'])}s")
 
                 # Export conversation history
-                st.write("**📥 Export Chat History**")
+                st.write("**Export Chat History**")
 
                 if st.button("Export Conversation", key="export_md"):
                     try:
@@ -522,20 +521,20 @@ def main():
                         filename = f"conversation_{timestamp}.md"
 
                         st.download_button(
-                            label="📥 Download Markdown",
+                            label="Download Markdown",
                             data=markdown_content,
                             file_name=filename,
                             mime="text/markdown",
                             key="download_md"
                         )
-                        st.success("✅ Ready to download!")
+                        st.success("Ready to download!")
                     except Exception as e:
-                        st.error(f"❌ Export error: {e}")
+                        st.error(f"[error] Export error: {e}")
 
                 st.divider()
 
                 # Save Conversation section
-                st.write("**💾 Save This Conversation**")
+                st.write("**Save This Conversation**")
 
                 # Get current session metadata
                 current_session_id = st.session_state.conversation_session.session_id
@@ -550,9 +549,9 @@ def main():
                     current_notes = ""
 
                 if is_saved:
-                    st.info("⭐ This conversation is saved")
+                    st.info("This conversation is saved")
                     # Show edit form
-                    with st.expander("✏️ Edit Title & Notes", expanded=False):
+                    with st.expander("Edit Title & Notes", expanded=False):
                         edit_title = st.text_input("Title", value=current_title, key="edit_title", placeholder="Enter a title (optional)")
                         edit_notes = st.text_area("Notes", value=current_notes, key="edit_notes", placeholder="Add notes about this conversation")
 
@@ -566,7 +565,7 @@ def main():
                                     notes=edit_notes.strip() if edit_notes else "",
                                     db_path=db_path
                                 )
-                                st.success("✅ Updated!")
+                                st.success("Updated!")
                                 st.rerun()
 
                         with col2:
@@ -576,7 +575,7 @@ def main():
                                 st.rerun()
                 else:
                     # Show save form
-                    with st.expander("💾 Save with Title & Notes", expanded=False):
+                    with st.expander("Save with Title & Notes", expanded=False):
                         save_title = st.text_input("Title", key="save_title", placeholder="Enter a title (optional)")
                         save_notes = st.text_area("Notes", key="save_notes", placeholder="Add notes about this conversation")
 
@@ -591,7 +590,7 @@ def main():
                                 )
                             # Mark as saved
                             ConversationSessionManager.toggle_saved_status(current_session_id, True, db_path)
-                            st.success("✅ Conversation saved!")
+                            st.success("Conversation saved!")
                             st.rerun()
 
                 st.divider()
@@ -599,7 +598,7 @@ def main():
                 if st.button("Clear Conversation History"):
                     st.session_state.conversation_session.clear_session()
                     st.session_state.messages = []
-                    st.success("🗑️ History cleared")
+                    st.success("History cleared")
                     st.rerun()
 
     # Main conversation area
@@ -620,13 +619,13 @@ def main():
         # This only clears the feedback state, NOT the conversation history
         if st.session_state.conversation_session.is_timeout(timeout_seconds=1800):  # 30 minutes
             if st.session_state.waiting_for_feedback:
-                st.info("ℹ️ Feedback timeout - you can continue the conversation or start a new question.")
+                st.info("Feedback timeout - you can continue the conversation or start a new question.")
                 # Only clear feedback state, keep conversation history
                 st.session_state.waiting_for_feedback = False
                 st.session_state.current_solution = None
                 st.session_state.improvement_mode = False
 
-        st.title("💬 Conversational Assistant")
+        st.title("Conversational Assistant")
         st.write("Ask me anything about computational materials science and chemistry!")
 
         # Display conversation history
@@ -636,12 +635,12 @@ def main():
 
                 # Show code if present
                 if "code" in msg and msg["code"]:
-                    with st.expander("📝 View Code"):
+                    with st.expander("View Code"):
                         st.code(msg["code"], language="python")
 
                 # Show execution results if present
                 if "results" in msg and msg["results"]:
-                    with st.expander("📊 Execution Results"):
+                    with st.expander("Execution Results"):
                         st.text(msg["results"])
 
         # Feedback buttons (if waiting for feedback)
@@ -652,7 +651,7 @@ def main():
             col1, col2, col3, col4 = st.columns(4)
 
             with col1:
-                if st.button("✅ Save Solution", type="primary", key="save_btn"):
+                if st.button("Save Solution", type="primary", key="save_btn"):
                     # Send satisfaction message to Orchestrator to trigger save_to_memory
                     # Include original query for context
                     original_q = st.session_state.conversation_session.get_original_query()
@@ -678,7 +677,7 @@ def main():
                     st.session_state.current_solution = None
 
                     # Run orchestrator to save the solution
-                    with st.spinner("💾 Saving solution to memory..."):
+                    with st.spinner("Saving solution to memory..."):
                         try:
                             # Initialize orchestrator if needed
                             orchestrator = asyncio.run(initialize_orchestrator())
@@ -708,25 +707,25 @@ def main():
                             st.session_state.conversation_session.reset_for_new_query()
 
                         except Exception as e:
-                            st.error(f"❌ Error: {str(e)}")
+                            st.error(f"[error] Error: {str(e)}")
 
                     st.rerun()
 
             with col2:
-                if st.button("🔧 Request Improvements", key="improve_btn"):
+                if st.button("Request Improvements", key="improve_btn"):
                     st.session_state.improvement_mode = True
                     # Keep waiting_for_feedback=True to preserve original_query tracking
                     # (we're still in the same problem-solving session)
                     st.rerun()
 
             with col3:
-                if st.button("➕ Continue", key="continue_btn"):
+                if st.button("Continue", key="continue_btn"):
                     st.session_state.continue_mode = True
                     # Keep waiting_for_feedback=True
                     st.rerun()
 
             with col4:
-                if st.button("❌ Exit", key="exit_btn"):
+                if st.button("Exit", key="exit_btn"):
                     # Send exit message to Orchestrator
                     exit_message = "I don't want to save this solution. Let's move on."
 
@@ -775,14 +774,14 @@ def main():
                             st.session_state.conversation_session.reset_for_new_query()
 
                         except Exception as e:
-                            st.error(f"❌ Error: {str(e)}")
+                            st.error(f"[error] Error: {str(e)}")
 
                     st.rerun()
 
         # Improvement request input
         if st.session_state.improvement_mode:
             st.divider()
-            st.subheader("🔧 Request Improvements")
+            st.subheader("Request Improvements")
 
             improvement_text = st.text_area(
                 "What would you like to improve?",
@@ -795,12 +794,12 @@ def main():
                     # Format as improvement request, include original query for context
                     original_q = st.session_state.conversation_session.get_original_query()
                     if original_q:
-                        user_input = f"[ORIGINAL_QUERY: {original_q}]\n🔧 Improvement request: {improvement_text}"
+                        user_input = f"[ORIGINAL_QUERY: {original_q}]\nImprovement request: {improvement_text}"
                     else:
-                        user_input = f"🔧 Improvement request: {improvement_text}"
+                        user_input = f"Improvement request: {improvement_text}"
 
                     # Add user message to history (without the ORIGINAL_QUERY tag for display)
-                    display_message = f"🔧 Improvement request: {improvement_text}"
+                    display_message = f"Improvement request: {improvement_text}"
                     st.session_state.messages.append({
                         "role": "user",
                         "content": display_message
@@ -813,7 +812,7 @@ def main():
                     st.session_state.improvement_mode = False
 
                     # Run orchestrator to process the improvement request
-                    with st.spinner("🤔 Processing improvement request..."):
+                    with st.spinner("Processing improvement request..."):
                         try:
                             # Initialize orchestrator if needed
                             orchestrator = asyncio.run(initialize_orchestrator())
@@ -903,18 +902,18 @@ def main():
                                 st.write(response_text)
 
                                 if code:
-                                    with st.expander("📝 View Code"):
+                                    with st.expander("View Code"):
                                         st.code(code, language="python")
 
                                 if results:
-                                    with st.expander("📊 Execution Results"):
+                                    with st.expander("Execution Results"):
                                         st.text(results)
 
                             st.rerun()
 
                         except Exception as e:
                             error_msg = f"I apologize, but I encountered an error: {str(e)}"
-                            st.error(f"❌ Error: {str(e)}")
+                            st.error(f"[error] Error: {str(e)}")
 
                             # Add and display error message
                             st.session_state.messages.append({
@@ -929,13 +928,13 @@ def main():
                             st.session_state.waiting_for_feedback = False
                             st.rerun()
                 else:
-                    st.warning("⚠️ Please describe what you'd like to improve")
+                    st.warning("[warn] Please describe what you'd like to improve")
 
         # Continue conversation
         if st.session_state.continue_mode:
             st.divider()
-            st.subheader("➕ Continue Conversation")
-            st.info("💡 Add more details, ask follow-up questions, or provide additional context to continue the conversation.")
+            st.subheader("Continue Conversation")
+            st.info("Add more details, ask follow-up questions, or provide additional context to continue the conversation.")
 
             continue_text = st.text_area(
                 "What would you like to add or ask?",
@@ -951,12 +950,12 @@ def main():
                     # Format message with ORIGINAL_QUERY tag
                     original_q = st.session_state.conversation_session.get_original_query()
                     if original_q:
-                        user_input = f"[ORIGINAL_QUERY: {original_q}]\n➕ Continue: {continue_text}"
+                        user_input = f"[ORIGINAL_QUERY: {original_q}]\nContinue: {continue_text}"
                     else:
-                        user_input = f"➕ Continue: {continue_text}"
+                        user_input = f"Continue: {continue_text}"
 
                     # Add user message to history (without the ORIGINAL_QUERY tag for display)
-                    display_message = f"➕ Continue: {continue_text}"
+                    display_message = f"Continue: {continue_text}"
                     st.session_state.messages.append({
                         "role": "user",
                         "content": display_message
@@ -969,7 +968,7 @@ def main():
                     st.session_state.continue_mode = False
 
                     # Run orchestrator to process with updated query
-                    with st.spinner("🤔 Processing with additional context..."):
+                    with st.spinner("Processing with additional context..."):
                         try:
                             # Initialize orchestrator if needed
                             orchestrator = asyncio.run(initialize_orchestrator())
@@ -1059,18 +1058,18 @@ def main():
                                 st.write(response_text)
 
                                 if code:
-                                    with st.expander("📝 View Code"):
+                                    with st.expander("View Code"):
                                         st.code(code, language="python")
 
                                 if results:
-                                    with st.expander("📊 Execution Results"):
+                                    with st.expander("Execution Results"):
                                         st.text(results)
 
                             st.rerun()
 
                         except Exception as e:
                             error_msg = f"I apologize, but I encountered an error: {str(e)}"
-                            st.error(f"❌ Error: {str(e)}")
+                            st.error(f"[error] Error: {str(e)}")
 
                             # Add and display error message
                             st.session_state.messages.append({
@@ -1085,7 +1084,7 @@ def main():
                             st.session_state.waiting_for_feedback = False
                             st.rerun()
                 else:
-                    st.warning("⚠️ Please enter your message")
+                    st.warning("[warn] Please enter your message")
 
         # User input (disabled when waiting for feedback to encourage using the 4 buttons)
         user_input = st.chat_input(
@@ -1110,7 +1109,7 @@ def main():
                 st.write(user_input)
 
             # Run orchestrator (async)
-            with st.spinner("🤔 Thinking..."):
+            with st.spinner("Thinking..."):
                 try:
                     # Initialize orchestrator if needed
                     orchestrator = asyncio.run(initialize_orchestrator())
@@ -1200,18 +1199,18 @@ def main():
                         st.write(response_text)
 
                         if code:
-                            with st.expander("📝 View Code"):
+                            with st.expander("View Code"):
                                 st.code(code, language="python")
 
                         if results:
-                            with st.expander("📊 Execution Results"):
+                            with st.expander("Execution Results"):
                                 st.text(results)
 
                     st.rerun()
 
                 except Exception as e:
                     error_msg = f"I apologize, but I encountered an error: {str(e)}"
-                    st.error(f"❌ Error: {str(e)}")
+                    st.error(f"[error] Error: {str(e)}")
 
                     # Add and display error message
                     st.session_state.messages.append({
@@ -1228,25 +1227,25 @@ def main():
 
     else:
         # Welcome screen for unauthenticated users
-        st.title("🧪 Welcome to CASCADE")
+        st.title("Welcome to CASCADE")
         st.write("Please login or sign up to start chatting with the AI assistant for materials science and chemistry.")
 
         st.divider()
 
-        st.subheader("✨ Features")
+        st.subheader("Features")
 
         col1, col2, col3 = st.columns(3)
 
         with col1:
-            st.markdown("### 🧠 Memory-Powered")
+            st.markdown("### Memory-Powered")
             st.write("Remembers your preferences and past successful solutions")
 
         with col2:
-            st.markdown("### 🔬 Deep Research")
+            st.markdown("### Deep Research")
             st.write("Comprehensive research and debugging for complex problems")
 
         with col3:
-            st.markdown("### 💬 Multi-Turn")
+            st.markdown("### Multi-Turn")
             st.write("Natural conversation with feedback and improvements")
 
 

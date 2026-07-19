@@ -47,7 +47,7 @@ async def create_adaptive_solution_researcher() -> AdaptiveSolutionResearcher:
         return agent
         
     except Exception as e:
-        print(f"❌ Error creating adaptive solution researcher: {e}")
+        print(f"[error] Error creating adaptive solution researcher: {e}")
         raise
 
 

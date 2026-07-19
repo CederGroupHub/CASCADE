@@ -87,14 +87,14 @@ def _ensure_saved_conversations_schema(db_path: str) -> bool:
 
         # Log migration if any columns were added
         if migrations_performed:
-            print(f"✓ Database schema updated: added {', '.join(migrations_performed)} columns")
+            print(f"Database schema updated: added {', '.join(migrations_performed)} columns")
 
         # Mark this database as migrated
         _MIGRATED_DATABASES.add(db_path)
         return True
 
     except Exception as e:
-        print(f"⚠️  Warning: Could not ensure saved conversations schema: {e}")
+        print(f"[warn] Warning: Could not ensure saved conversations schema: {e}")
         return False
 
 
@@ -144,7 +144,7 @@ class ConversationSessionManager:
         self.feedback_received = None
         self.original_query = None  # Track the original user query before any improvements
 
-        print(f"📝 Session {session_id} created for user {user_id}")
+        print(f"Session {session_id} created for user {user_id}")
 
     def update_activity(self):
         """Update last activity timestamp."""
@@ -207,7 +207,7 @@ class ConversationSessionManager:
             f"{user_message}"
         )
 
-        print(f"\n💬 User: {user_message[:100]}...")
+        print(f"\nUser: {user_message[:100]}...")
 
         turn_start = time.time()
 
@@ -238,7 +238,7 @@ class ConversationSessionManager:
                     self.update_activity()
 
                     turn_time = time.time() - turn_start
-                    print(f"🤖 Orchestrator responded")
+                    print(f"Orchestrator responded")
 
                     # Extract response text
                     response_text = str(result.final_output) if hasattr(result, 'final_output') else str(result)
@@ -252,7 +252,7 @@ class ConversationSessionManager:
 
                 except Exception as e:
                     turn_time = time.time() - turn_start
-                    print(f"❌ Orchestrator error: {str(e)}")
+                    print(f"[error] Orchestrator error: {str(e)}")
 
                     # Log error metrics
                     mlflow.log_metric("execution_time_seconds", turn_time)
@@ -294,7 +294,7 @@ class ConversationSessionManager:
         }
         self.waiting_for_feedback = True
 
-        print("💾 Current solution stored for potential improvement")
+        print("Current solution stored for potential improvement")
 
     def get_current_solution_code(self) -> Optional[str]:
         """
@@ -319,7 +319,7 @@ class ConversationSessionManager:
         """
         if self.original_query is None:
             self.original_query = query
-            print(f"📌 Original query set: {query[:50]}...")
+            print(f"Original query set: {query[:50]}...")
 
     def get_original_query(self) -> Optional[str]:
         """
@@ -343,11 +343,11 @@ class ConversationSessionManager:
         if self.original_query is not None:
             # Append with a clear separator
             self.original_query = f"{self.original_query}; {additional_context}"
-            print(f"📝 Updated original query: {self.original_query[:100]}...")
+            print(f"Updated original query: {self.original_query[:100]}...")
         else:
             # If no original query exists, set it as the query
             self.original_query = additional_context
-            print(f"📌 Original query set: {additional_context[:50]}...")
+            print(f"Original query set: {additional_context[:50]}...")
 
     def set_feedback(
         self,
@@ -366,7 +366,7 @@ class ConversationSessionManager:
         self.waiting_for_feedback = False
         self.update_activity()
 
-        print(f"📊 User feedback: {feedback_type}")
+        print(f"User feedback: {feedback_type}")
 
     def clear_feedback(self):
         """Clear feedback status after processing."""
@@ -410,7 +410,7 @@ class ConversationSessionManager:
             await asyncio.sleep(check_interval)
 
         # Timeout reached
-        print("⏱️ Feedback timeout - 5 minutes elapsed")
+        print("[time] Feedback timeout - 5 minutes elapsed")
         return "timeout"
 
     def clear_session(self):
@@ -421,7 +421,7 @@ class ConversationSessionManager:
         """
         self.session.clear_session()
         self.reset_for_new_query()
-        print("🗑️ Session history cleared")
+        print("Session history cleared")
 
     def get_session_info(self) -> Dict[str, Any]:
         """
@@ -468,7 +468,7 @@ class ConversationSessionManager:
         lines = []
 
         # Header
-        lines.append("# 💬 Conversation History")
+        lines.append("# Conversation History")
         lines.append("")
         lines.append(f"> **Session:** `{self.session_id}`")
         lines.append(f"> **User:** `{self.user_id}`")
@@ -489,14 +489,14 @@ class ConversationSessionManager:
             # Format based on role
             if role == "user":
                 lines.append("")
-                lines.append(f"### 👤 User")
+                lines.append(f"### User")
                 lines.append("")
                 lines.append(f"> {content}")
                 lines.append("")
 
             elif role == "assistant":
                 lines.append("")
-                lines.append(f"### 🤖 Assistant")
+                lines.append(f"### Assistant")
                 lines.append("")
 
                 # Parse content to extract code and results if present
@@ -748,7 +748,7 @@ class ConversationSessionManager:
             conn.commit()
             conn.close()
 
-            print(f"{'💾' if is_saved else '📤'} Session {session_id[:8]}... {'saved' if is_saved else 'unsaved'}")
+            print(f"{'' if is_saved else ''} Session {session_id[:8]}... {'saved' if is_saved else 'unsaved'}")
             return True
 
         except Exception as e:
@@ -816,7 +816,7 @@ class ConversationSessionManager:
             conn.commit()
             conn.close()
 
-            print(f"📝 Session metadata updated for {session_id[:8]}...")
+            print(f"Session metadata updated for {session_id[:8]}...")
             return True
 
         except Exception as e:
@@ -975,7 +975,7 @@ class SessionRegistry:
         """
         if session_id in self.sessions:
             del self.sessions[session_id]
-            print(f"🗑️ Session {session_id} removed from registry")
+            print(f"Session {session_id} removed from registry")
 
     def cleanup_timeout_sessions(self, timeout_seconds: int = 300):
         """
@@ -993,7 +993,7 @@ class SessionRegistry:
             self.remove_session(sid)
 
         if timeout_sessions:
-            print(f"🧹 Cleaned up {len(timeout_sessions)} timed-out sessions")
+            print(f"Cleaned up {len(timeout_sessions)} timed-out sessions")
 
 
 # Global session registry

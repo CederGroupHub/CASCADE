@@ -152,7 +152,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
                     trace_lines.append(f"{'-'*40}")
 
                 if hasattr(msg, 'error'):
-                    trace_lines.append(f"\n⚠️ ERROR:")
+                    trace_lines.append(f"\n[warn] ERROR:")
                     trace_lines.append(f"{'-'*40}")
                     trace_lines.append(str(msg.error))
                     trace_lines.append(f"{'-'*40}")
@@ -198,7 +198,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
         processed_output = "Workflow Failed"
         full_output = "Error: Workflow timeout (30 minutes exceeded)"
         if enable_tracing and trace_data:
-            trace_data += f"\n\n{'='*80}\n⚠️ TIMEOUT ERROR\n{'='*80}\n"
+            trace_data += f"\n\n{'='*80}\n[warn] TIMEOUT ERROR\n{'='*80}\n"
             trace_data += "Workflow timeout (30 minutes exceeded)\n"
 
     except Exception as e:
@@ -206,7 +206,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
         processed_output = "Workflow Failed"
         full_output = f"Error: {str(e)}"
         if enable_tracing and trace_data:
-            trace_data += f"\n\n{'='*80}\n⚠️ EXCEPTION ERROR\n{'='*80}\n"
+            trace_data += f"\n\n{'='*80}\n[warn] EXCEPTION ERROR\n{'='*80}\n"
             trace_data += f"{str(e)}\n"
 
     # Calculate execution time

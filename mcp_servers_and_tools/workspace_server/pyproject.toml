@@ -1,0 +1,9 @@
+[project]
+name = "workspace-server"
+version = "0.1.0"
+description = "Workspace Server - MCP server for code execution, file management, and dependency handling in Python environments"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==1.13.0",
+]

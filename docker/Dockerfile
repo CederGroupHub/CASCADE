@@ -36,7 +36,7 @@ RUN apt-get update && apt-get install -y \
     libasound2 \
     libpango-1.0-0 \
     libcairo2 \
-    # Install Node.js for workspace server
+    # Install Node.js to run the third-party Tavily MCP server via npx
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list \
@@ -57,13 +57,6 @@ RUN uv venv /app/.venv \
 
 # Copy the application code
 COPY . /app
-
-# Build workspace server (Node.js MCP server)
-WORKDIR /app/mcp_servers_and_tools/workspace_server
-RUN npm install && npm run build
-
-# Back to app directory
-WORKDIR /app
 
 # Create directories for temp files, saved code, and data persistence
 RUN mkdir -p /app/temp_code /app/saved_code /app/data /app/.home

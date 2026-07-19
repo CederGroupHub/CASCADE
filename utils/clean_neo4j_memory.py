@@ -52,12 +52,12 @@ def clean_memory_only(driver, dry_run=True):
         """)
         rel_count = result.single()['count']
 
-        print(f"\n📊 Memory data to delete:")
+        print(f"\nMemory data to delete:")
         print(f"   - Nodes: {memory_count}")
         print(f"   - Relationships: {rel_count}")
 
         if dry_run:
-            print("\n⚠️  DRY RUN - No data will be deleted")
+            print("\n[warn] DRY RUN - No data will be deleted")
             print("   Run with --execute to actually delete")
 
             # Show sample
@@ -74,7 +74,7 @@ def clean_memory_only(driver, dry_run=True):
             return
 
         # Actually delete
-        print("\n🗑️  Deleting memory data...")
+        print("\n Deleting memory data...")
 
         # Delete relationships first
         session.run("""
@@ -82,7 +82,7 @@ def clean_memory_only(driver, dry_run=True):
             WHERE a.user_id IS NOT NULL OR b.user_id IS NOT NULL
             DELETE r
         """)
-        print(f"   ✅ Deleted {rel_count} relationships")
+        print(f"   Deleted {rel_count} relationships")
 
         # Delete nodes
         session.run("""
@@ -90,9 +90,9 @@ def clean_memory_only(driver, dry_run=True):
             WHERE n.user_id IS NOT NULL
             DELETE n
         """)
-        print(f"   ✅ Deleted {memory_count} nodes")
+        print(f"   Deleted {memory_count} nodes")
 
-        print("\n✅ Memory data cleaned successfully!")
+        print("\nMemory data cleaned successfully!")
         print("   Research-server code structure data is intact.")
 
 
@@ -119,16 +119,16 @@ def clean_specific_user(driver, user_id, dry_run=True):
         """, user_id=user_id)
         rel_count = result.single()['count']
 
-        print(f"\n📊 Data to delete for user '{user_id}':")
+        print(f"\nData to delete for user '{user_id}':")
         print(f"   - Nodes: {node_count}")
         print(f"   - Relationships: {rel_count}")
 
         if node_count == 0:
-            print(f"\n⚠️  No data found for user: {user_id}")
+            print(f"\n[warn] No data found for user: {user_id}")
             return
 
         if dry_run:
-            print("\n⚠️  DRY RUN - No data will be deleted")
+            print("\n[warn] DRY RUN - No data will be deleted")
             print("   Run with --execute to actually delete")
 
             # Show sample
@@ -147,7 +147,7 @@ def clean_specific_user(driver, user_id, dry_run=True):
             return
 
         # Actually delete
-        print(f"\n🗑️  Deleting data for user '{user_id}'...")
+        print(f"\n Deleting data for user '{user_id}'...")
 
         # Delete relationships
         session.run("""
@@ -155,7 +155,7 @@ def clean_specific_user(driver, user_id, dry_run=True):
             WHERE a.user_id = $user_id OR b.user_id = $user_id
             DELETE r
         """, user_id=user_id)
-        print(f"   ✅ Deleted {rel_count} relationships")
+        print(f"   Deleted {rel_count} relationships")
 
         # Delete nodes
         session.run("""
@@ -163,9 +163,9 @@ def clean_specific_user(driver, user_id, dry_run=True):
             WHERE n.user_id = $user_id
             DELETE n
         """, user_id=user_id)
-        print(f"   ✅ Deleted {node_count} nodes")
+        print(f"   Deleted {node_count} nodes")
 
-        print(f"\n✅ User '{user_id}' data cleaned successfully!")
+        print(f"\nUser '{user_id}' data cleaned successfully!")
 
 
 def clean_all(driver, dry_run=True):
@@ -174,7 +174,7 @@ def clean_all(driver, dry_run=True):
     This will delete research-server code structure too!
     """
     print("\n" + "="*80)
-    print("⚠️  DANGER: CLEANING ALL DATA")
+    print("[warn] DANGER: CLEANING ALL DATA")
     print("="*80)
 
     with driver.session() as session:
@@ -185,13 +185,13 @@ def clean_all(driver, dry_run=True):
         result = session.run("MATCH ()-[r]->() RETURN count(r) as count")
         rel_count = result.single()['count']
 
-        print(f"\n📊 ALL data to delete:")
+        print(f"\nALL data to delete:")
         print(f"   - Nodes: {node_count}")
         print(f"   - Relationships: {rel_count}")
-        print("\n⚠️  WARNING: This includes research-server code structure data!")
+        print("\n[warn] WARNING: This includes research-server code structure data!")
 
         if dry_run:
-            print("\n⚠️  DRY RUN - No data will be deleted")
+            print("\n[warn] DRY RUN - No data will be deleted")
             print("   Run with --execute to actually delete")
 
             # Show node types
@@ -207,21 +207,21 @@ def clean_all(driver, dry_run=True):
             return
 
         # Require confirmation
-        print("\n⚠️  Are you ABSOLUTELY SURE you want to delete ALL data?")
+        print("\n[warn] Are you ABSOLUTELY SURE you want to delete ALL data?")
         print("   This will delete research-server code structure!")
         confirm = input("   Type 'DELETE ALL' to confirm: ")
 
         if confirm != "DELETE ALL":
-            print("\n❌ Cancelled")
+            print("\n[error] Cancelled")
             return
 
         # Delete everything
-        print("\n🗑️  Deleting ALL data...")
+        print("\n Deleting ALL data...")
 
         session.run("MATCH (n) DETACH DELETE n")
-        print(f"   ✅ Deleted {node_count} nodes and {rel_count} relationships")
+        print(f"   Deleted {node_count} nodes and {rel_count} relationships")
 
-        print("\n✅ All data deleted!")
+        print("\nAll data deleted!")
 
 
 def show_stats(driver):
@@ -254,11 +254,11 @@ def show_stats(driver):
             LIMIT 10
         """)
 
-        print(f"\n📊 Total nodes: {total_nodes}")
+        print(f"\nTotal nodes: {total_nodes}")
         print(f"   - Memory data (with user_id): {memory_nodes}")
         print(f"   - Code structure data: {code_nodes}")
 
-        print(f"\n📋 Top node types:")
+        print(f"\nTop node types:")
         for record in result:
             label = record['label']
             count = record['count']
@@ -274,7 +274,7 @@ def show_stats(driver):
 
         users = list(result)
         if users:
-            print(f"\n👥 Memory users:")
+            print(f"\nMemory users:")
             for record in users:
                 print(f"   - {record['user_id']}: {record['count']} nodes")
 
@@ -312,7 +312,7 @@ def main():
     try:
         driver = GraphDatabase.driver(url, auth=(username, password))
         driver.verify_connectivity()
-        print("✅ Connected successfully")
+        print("Connected successfully")
 
         # Show stats first
         if args.mode == 'stats':
@@ -322,7 +322,7 @@ def main():
             clean_memory_only(driver, dry_run=not args.execute)
         elif args.mode == 'user':
             if not args.user_id:
-                print("\n❌ Error: --user-id required for --mode user")
+                print("\n[error] Error: --user-id required for --mode user")
                 return
             show_stats(driver)
             clean_specific_user(driver, args.user_id, dry_run=not args.execute)
@@ -333,7 +333,7 @@ def main():
         driver.close()
 
     except Exception as e:
-        print(f"\n❌ Error: {e}")
+        print(f"\n[error] Error: {e}")
         print("\nTroubleshooting:")
         print("  1. Check Neo4j is running")
         print("  2. Check environment variables: NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD")

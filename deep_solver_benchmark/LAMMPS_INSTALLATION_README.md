@@ -132,7 +132,7 @@ print(f"LAMMPS Version: {lmp.version()}")
 # Test EAM potential (requires MANYBODY package)
 lmp.command('units metal')
 lmp.command('pair_style eam') 
-print("✅ PyLAMMPS installation successful!")
+print("PyLAMMPS installation successful!")
 lmp.close()
 ```
 

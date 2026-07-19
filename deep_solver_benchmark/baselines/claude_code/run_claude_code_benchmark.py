@@ -53,7 +53,7 @@ def load_questions_from_json(json_path):
 
         return questions
     except Exception as e:
-        print(f"❌ Error loading questions from JSON: {e}")
+        print(f"[error] Error loading questions from JSON: {e}")
         return []
 
 def run_single_question(question_file, question_index, query_level, model, repetition, results_file, detail_log_file=None, enable_tracing=False, trace_dir="test_tracing"):
@@ -126,13 +126,13 @@ def run_single_question(question_file, question_index, query_level, model, repet
 
                     fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
             except Exception as e:
-                print(f"⚠️  Warning: Failed to write to detail log: {e}")
+                print(f"[warn] Warning: Failed to write to detail log: {e}")
 
         print(f"Question {question_index} (Level {query_level}) Rep {repetition} completed")
         return True
 
     except subprocess.TimeoutExpired:
-        print(f"⏰ Question {question_index} (Level {query_level}) Rep {repetition} timed out (30 min)")
+        print(f"[timeout] Question {question_index} (Level {query_level}) Rep {repetition} timed out (30 min)")
 
         # Log timeout to detail log
         if detail_log_file:
@@ -197,11 +197,11 @@ def run_single_question(question_file, question_index, query_level, model, repet
 
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         except Exception as e:
-            print(f"⚠️  Warning: Failed to create timeout result record: {e}")
+            print(f"[warn] Warning: Failed to create timeout result record: {e}")
 
         return True
     except Exception as e:
-        print(f"⚠️  Question {question_index} (Level {query_level}) Rep {repetition} error: {e}")
+        print(f"[warn] Question {question_index} (Level {query_level}) Rep {repetition} error: {e}")
 
         # Log error to detail log
         if detail_log_file:
@@ -266,7 +266,7 @@ def run_single_question(question_file, question_index, query_level, model, repet
 
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         except Exception as write_err:
-            print(f"⚠️  Warning: Failed to create error result record: {write_err}")
+            print(f"[warn] Warning: Failed to create error result record: {write_err}")
 
         return True
 
@@ -324,7 +324,7 @@ def main():
         # Default: same directory as results file
         detail_log_file = args.results_file.replace('.json', '_detail.log')
 
-    print(f"📝 Detailed log: {detail_log_file}\n")
+    print(f"Detailed log: {detail_log_file}\n")
 
     # Initialize detail log file with header
     with open(detail_log_file, 'w', encoding='utf-8') as f:
@@ -341,12 +341,12 @@ def main():
     # Load questions
     questions = load_questions_from_json(args.benchmark)
     if not questions:
-        print("❌ No questions loaded from benchmark file!")
+        print("[error] No questions loaded from benchmark file!")
         return 1
 
     num_entries = len(set((q['original_idx'] for q in questions)))
-    print(f"📋 Loaded {len(questions)} sub-questions from {num_entries} original entries")
-    print(f"📋 Total runs: {len(questions)} questions × {args.repeat} repetitions = {len(questions) * args.repeat} runs")
+    print(f"Loaded {len(questions)} sub-questions from {num_entries} original entries")
+    print(f"Total runs: {len(questions)} questions × {args.repeat} repetitions = {len(questions) * args.repeat} runs")
     print("")
 
     # Run each question with repetitions
@@ -354,7 +354,7 @@ def main():
         # Parallel execution using ThreadPoolExecutor
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
-        print(f"🚀 Running with {args.parallel} parallel workers\n")
+        print(f"Running with {args.parallel} parallel workers\n")
 
         # Build task list
         tasks = []
@@ -378,11 +378,11 @@ def main():
                 try:
                     future.result()
                 except Exception as e:
-                    print(f"⚠️  Task exception: {e}")
+                    print(f"[warn] Task exception: {e}")
 
     else:
         # Sequential execution
-        print(f"📝 Running sequentially\n")
+        print(f"Running sequentially\n")
 
         for idx, question_item in enumerate(questions, 1):
             original_idx = question_item['original_idx']

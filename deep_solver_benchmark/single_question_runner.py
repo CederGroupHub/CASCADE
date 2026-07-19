@@ -52,7 +52,7 @@ async def run_single_question(question_idx, query, rep, experiment_name, results
     # Reapply quiet mode after imports to silence any newly created loggers
     reapply_quiet_mode()
     
-    print("🔄 Starting complete materials agent workflow for this run...")
+    print("Starting complete materials agent workflow for this run...")
     
     mlflow.set_experiment(experiment_name)
     run_name = f"workflow_batch_q{question_idx}_rep{rep}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -75,7 +75,7 @@ async def run_single_question(question_idx, query, rep, experiment_name, results
             # Ensure we have a proper FinalResult object
             if not hasattr(result, 'processed_output'):
                 # If somehow we get an invalid result, treat as failure
-                print("⚠️  Warning: Invalid result object, treating as failure")
+                print("[warn] Warning: Invalid result object, treating as failure")
                 result_data = {
                     "level_id": question_idx,
                     "question": query,
@@ -105,7 +105,7 @@ async def run_single_question(question_idx, query, rep, experiment_name, results
             workflow_end_time = time.time()
             execution_time = workflow_end_time - workflow_start_time
             
-            print(f"⚠️  Workflow failed: {e}")
+            print(f"[warn] Workflow failed: {e}")
             print(traceback.format_exc())
             # Always record failure as a result
             result_data = {
@@ -119,7 +119,7 @@ async def run_single_question(question_idx, query, rep, experiment_name, results
                 "processed_output": "Workflow Failed",
                 "benchmark": benchmark
             }
-            result = f"❌ Workflow failed.\n\nError: {str(e)}\n\nTraceback:\n{traceback.format_exc()}"
+            result = f"[error] Workflow failed.\n\nError: {str(e)}\n\nTraceback:\n{traceback.format_exc()}"
         
         # Handle both FinalResult objects and string errors for display
         if hasattr(result, 'processed_output'):
@@ -144,7 +144,7 @@ Execution Results:
         else:
             output = f"{str(result)}\n\n===FINAL_PROCESSED_OUTPUT_START===\nWorkflow Failed\n===FINAL_PROCESSED_OUTPUT_END==="
         
-        print(f"\n{'='*80}\n🎯 FINAL OUTPUT\n{'='*80}\n{output}")
+        print(f"\n{'='*80}\nFINAL OUTPUT\n{'='*80}\n{output}")
         
         # Use the result_data we already created (ensures all cases are recorded)
         import json
@@ -196,7 +196,7 @@ async def main():
             args.benchmark
         )
     except Exception as e:
-        print(f"❌ Critical error on question {args.question_idx} repetition {args.rep}: {e}")
+        print(f"[error] Critical error on question {args.question_idx} repetition {args.rep}: {e}")
         
         # Save critical error to consolidated JSON file (e.g., import errors, MLflow setup failures)
         import json
@@ -233,7 +233,7 @@ async def main():
         with open(results_file, "w") as f:
             json.dump(all_results, f, indent=2, ensure_ascii=False)
         
-        print(f"📁 Critical error recorded to: {results_file}")
+        print(f"Critical error recorded to: {results_file}")
         sys.exit(1)
 
 if __name__ == "__main__":

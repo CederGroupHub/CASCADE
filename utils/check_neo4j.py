@@ -54,30 +54,30 @@ async def check_neo4j_clean():
     neo4j_uri, neo4j_user, neo4j_password = read_neo4j_env_vars()
     
     if not all([neo4j_uri, neo4j_user, neo4j_password]):
-        print("❌ Neo4j environment variables not found. Please set NEO4J_URI, NEO4J_USER, and NEO4J_PASSWORD in your environment or .env file.")
+        print("[error] Neo4j environment variables not found. Please set NEO4J_URI, NEO4J_USER, and NEO4J_PASSWORD in your environment or .env file.")
         return
     
     try:
         # Connect to Neo4j
         driver = GraphDatabase.driver(neo4j_uri, auth=(neo4j_user, neo4j_password))
         
-        print(f"🔌 Connecting to Neo4j: {neo4j_uri}")
+        print(f"Connecting to Neo4j: {neo4j_uri}")
         
         with driver.session() as session:
-            print("✅ Successfully connected to Neo4j")
+            print("Successfully connected to Neo4j")
             
             # First, get all available labels in the database
             result = session.run("CALL db.labels() YIELD label RETURN label")
             available_labels = [record["label"] for record in result]
             
-            print(f"\n📊 Database contains {len(available_labels)} node types:")
+            print(f"\nDatabase contains {len(available_labels)} node types:")
             for label in sorted(available_labels):
                 print(f"   • {label}")
             
             # Check different node types (only if they exist)
             node_types = ["Repository", "File", "Class", "Method", "Function", "Attribute"]
             
-            print(f"\n📈 Node counts by type:")
+            print(f"\nNode counts by type:")
             print("─" * 40)
             
             total_nodes = 0
@@ -95,7 +95,7 @@ async def check_neo4j_clean():
             
             # Show repository details if any exist
             if "Repository" in available_labels:
-                print(f"\n📚 Repository Details:")
+                print(f"\nRepository Details:")
                 print("─" * 40)
                 result = session.run("""
                     MATCH (r:Repository) 
@@ -117,24 +117,24 @@ async def check_neo4j_clean():
             actual_total = result.single()["count"]
             
             if actual_total != total_nodes:
-                print(f"\n⚠️  Note: Total nodes in database ({actual_total}) differs from sum above ({total_nodes})")
+                print(f"\n[warn] Note: Total nodes in database ({actual_total}) differs from sum above ({total_nodes})")
                 print("   This may indicate nodes with other labels or unlabeled nodes.")
-                print("   💡 Tip: These might be memory-related nodes from conversational system.")
+                print("   Tip: These might be memory-related nodes from conversational system.")
                 print("      • Check: python utils/clean_neo4j_memory.py --mode stats")
                 print("      • Preview deletion: python utils/clean_neo4j_memory.py --mode memory")
                 print("      • Actually clean: python utils/clean_neo4j_memory.py --mode memory --execute")
             
-        print("\n✅ Check completed")
+        print("\nCheck completed")
         
     except Exception as e:
-        print(f"❌ Error: {e}")
+        print(f"[error] Error: {e}")
     finally:
         if 'driver' in locals():
             driver.close()
 
 def main():
     """Main function"""
-    print("🗄️  Neo4j Database Status Check")
+    print(" Neo4j Database Status Check")
     print("=" * 50)
     asyncio.run(check_neo4j_clean())
 

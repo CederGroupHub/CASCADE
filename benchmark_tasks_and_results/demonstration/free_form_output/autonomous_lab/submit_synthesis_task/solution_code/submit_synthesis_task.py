@@ -168,10 +168,10 @@ def submit_experiment(samples: List[Sample], project_name: str = "halide_project
     try:
         exp_builder = Experiment(samples=samples, project_name=project_name).make_experiment()
         exp_builder.submit()
-        return f"✅ Experiment ({exp_builder.name}) submitted!"
+        return f"Experiment ({exp_builder.name}) submitted!"
     except Exception as e:
         print(traceback.format_exc())
-        return f"❌ Error submitting experiment: {traceback.format_exc()}"
+        return f"[error] Error submitting experiment: {traceback.format_exc()}"
 
 if __name__ == "__main__":
     

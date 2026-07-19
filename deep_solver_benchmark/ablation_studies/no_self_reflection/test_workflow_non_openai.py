@@ -26,12 +26,12 @@ setup_quiet_mode()
 try:
     # Tracing is enabled by default to capture detailed LLM interactions (OPENAI_API_KEY needs to be set as an environment variable).
     # Comment this line and uncomment the lines below to disable tracing if needed.
-    print("📊 OpenAI Agents SDK tracing enabled for detailed LLM interaction capture")
+    print("OpenAI Agents SDK tracing enabled for detailed LLM interaction capture")
     # from agents import set_tracing_disabled
     # set_tracing_disabled(True)
     # print("OpenAI Agents SDK tracing disabled")
 except ImportError:
-    print("⚠️ OpenAI Agents SDK tracing function not available")
+    print("[warn] OpenAI Agents SDK tracing function not available")
 
 from utils import retry_with_backoff, call_tool_with_retry, get_supabase_client, clear_supabase_tables
 from utils.mcp_server_manager import cleanup_mcp_servers, get_mcp_server_info
@@ -146,14 +146,14 @@ def find_mcp_processes():
                         
                         if should_kill:
                             mcp_processes.append(proc.info['pid'])
-                            print(f"🔍 Found MCP process {proc.info['pid']}: {cmdline[:100]}... (will kill)")
+                            print(f"Found MCP process {proc.info['pid']}: {cmdline[:100]}... (will kill)")
                         else:
-                            print(f"🔍 Found MCP process {proc.info['pid']}: {cmdline[:100]}... (will NOT kill - not a child)")
+                            print(f"Found MCP process {proc.info['pid']}: {cmdline[:100]}... (will NOT kill - not a child)")
                             
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
     except Exception as e:
-        print(f"⚠️  Error finding MCP processes: {e}")
+        print(f"[warn] Error finding MCP processes: {e}")
     
     return mcp_processes
 
@@ -211,7 +211,7 @@ QUESTIONS = []
 
 async def run_agent_with_tracking(agent, input_data: str, agent_name: str, step_number: int = None):
     """Run an agent and track execution with MLflow tracing."""
-    print(f"🚀 Starting {agent_name}...")
+    print(f"Starting {agent_name}...")
     
     start_time = time.time()
     
@@ -242,7 +242,7 @@ async def run_agent_with_tracking(agent, input_data: str, agent_name: str, step_
             
             end_time = time.time()
             execution_time = end_time - start_time
-            print(f"✅ {agent_name} completed in {execution_time:.2f}s")
+            print(f"{agent_name} completed in {execution_time:.2f}s")
             
             # Set completion attributes
             span.set_attribute("agent.execution_time_seconds", execution_time)
@@ -261,7 +261,7 @@ async def run_agent_with_tracking(agent, input_data: str, agent_name: str, step_
         except Exception as e:
             end_time = time.time()
             execution_time = end_time - start_time
-            print(f"❌ {agent_name} failed after {execution_time:.2f}s: {e}")
+            print(f"[error] {agent_name} failed after {execution_time:.2f}s: {e}")
             
             # Set error attributes
             span.set_attribute("agent.execution_time_seconds", execution_time)
@@ -281,7 +281,7 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
     Assumes MLflow run is already active.
     """
     print(f"\n{'='*80}")
-    print("🚀 STARTING MATERIALS AGENT WORKFLOW (Adaptive)")
+    print("STARTING MATERIALS AGENT WORKFLOW (Adaptive)")
     print(f"{'='*80}")
     
     # Reapply quiet mode to silence any loggers created during imports
@@ -296,7 +296,7 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
         workflow_span.set_inputs({"user_query": user_query[:500] + "..." if len(user_query) > 500 else user_query})
         
         # Step 1: Solution Research
-        print(f"\n{'🔬 STEP 1: SOLUTION RESEARCH'}")
+        print(f"\n{'STEP 1: SOLUTION RESEARCH'}")
         print("-" * 50)
         
         # Import and create adaptive solution researcher agent
@@ -310,7 +310,7 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
         solution_response = result.final_output
         
         # Step 2: Code Execution
-        print(f"\n{'⚡ STEP 2: CODE EXECUTION'}")
+        print(f"\n{'STEP 2: CODE EXECUTION'}")
         print("-" * 50)
         
         # Import and create adaptive code agent
@@ -327,7 +327,7 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
         execution_report = result.final_output
         
         # Step 3: Output Processing
-        print(f"\n{'📊 STEP 3: OUTPUT PROCESSING'}")
+        print(f"\n{'STEP 3: OUTPUT PROCESSING'}")
         print("-" * 50)
         
         # Import and create output processor agent
@@ -343,10 +343,10 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
                 output_processor, processor_input, "Output Processor", step_number=3
             )
             final_result = result.final_output
-            print(f"🎯 Final Success: {final_result.success}")
+            print(f"Final Success: {final_result.success}")
             
         except Exception as e:
-            print(f"❌ Output Processor failed: {e}")
+            print(f"[error] Output Processor failed: {e}")
             final_result = FinalResult(
                 original_user_query=user_query,
                 success=False,
@@ -360,7 +360,7 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
         is_called_as_module = __name__ != "__main__"
         if is_single_query and not is_called_as_module:
             print(f"\n{'='*80}")
-            print("✅ WORKFLOW COMPLETED")
+            print("WORKFLOW COMPLETED")
             print(f"{'='*80}")
             print(f"Success: {final_result.success}")
             print(f"===FINAL_PROCESSED_OUTPUT_START===")
@@ -432,7 +432,7 @@ def record_failed_attempt(save_path, question_idx, question, rep, error_message,
     with open(results_file, "w") as f:
         json.dump(all_results, f, indent=2, ensure_ascii=False)
     
-    print(f"📁 Failed attempt recorded: Q{question_idx}_R{rep} -> {error_type}")
+    print(f"Failed attempt recorded: Q{question_idx}_R{rep} -> {error_type}")
 
 def clean_all_mcp_processes():
     """
@@ -447,13 +447,13 @@ def clean_all_mcp_processes():
     if not pids_to_kill:
         found_pids = find_mcp_processes()
         if found_pids:
-            print(f"🧹 Found {len(found_pids)} MCP processes using psutil: {found_pids}")
+            print(f"Found {len(found_pids)} MCP processes using psutil: {found_pids}")
             pids_to_kill = found_pids
         else:
-            print("🧹 No MCP processes found to clean")
+            print("No MCP processes found to clean")
             return
     
-    print(f"🧹 Cleaning {len(pids_to_kill)} MCP processes: {pids_to_kill}")
+    print(f"Cleaning {len(pids_to_kill)} MCP processes: {pids_to_kill}")
     
     # Kill each process
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
@@ -477,13 +477,13 @@ def force_cleanup_all_mcp_processes():
     if not pids_to_kill:
         found_pids = find_mcp_processes()
         if found_pids:
-            print(f"🧹 Found {len(found_pids)} MCP processes using psutil for force cleanup: {found_pids}")
+            print(f"Found {len(found_pids)} MCP processes using psutil for force cleanup: {found_pids}")
             pids_to_kill = found_pids
         else:
-            print("🧹 No MCP processes found to force clean")
+            print("No MCP processes found to force clean")
             return
     
-    print(f"🧹 Force cleaning {len(pids_to_kill)} MCP processes: {pids_to_kill}")
+    print(f"Force cleaning {len(pids_to_kill)} MCP processes: {pids_to_kill}")
     
     # Force kill each process
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
@@ -528,15 +528,15 @@ async def run_batch_questions(questions, results_file="results.json", repeat=3):
     unique_save_dir = os.path.join(results_file, f"{EXPERIMENT_NAME}_{timestamp}")
     os.makedirs(unique_save_dir, exist_ok=True)
     
-    print(f"📁 Results will be saved to: {unique_save_dir}")
-    print(f"📋 Running {len(questions)} questions, {repeat} repetitions each")
+    print(f"Results will be saved to: {unique_save_dir}")
+    print(f"Running {len(questions)} questions, {repeat} repetitions each")
     try:
         for idx, question in enumerate(questions, 1):
             print(f"\n{'='*30} Question {idx} {'='*30}")
             print(question)
             for rep in range(1, repeat + 1):
                 print(f"\n--- Repetition {rep}/{repeat} for Question {idx} ---")
-                print("🧹 Pre-cleaning temp_code directory...")
+                print("Pre-cleaning temp_code directory...")
                 clean_temp_code_directory()
                 # Note: MCP servers are now managed by MCPServerManager and will be reused
                 time.sleep(1)
@@ -562,22 +562,22 @@ async def run_batch_questions(questions, results_file="results.json", repeat=3):
                         stdin=subprocess.DEVNULL 
                     )
                     if result.returncode == 0:
-                        print(f"✅ Question {idx} repetition {rep} completed successfully")
+                        print(f"Question {idx} repetition {rep} completed successfully")
                     else:
-                        print(f"❌ Question {idx} repetition {rep} failed with return code {result.returncode}")
+                        print(f"[error] Question {idx} repetition {rep} failed with return code {result.returncode}")
                         # Show error output for debugging (only when failed)
                         if result.stderr:
-                            print(f"🚨 Error: {result.stderr[:500]}..." if len(result.stderr) > 500 else f"🚨 Error: {result.stderr}")
+                            print(f"[warn] Error: {result.stderr[:500]}..." if len(result.stderr) > 500 else f"[warn] Error: {result.stderr}")
                         if result.stdout:
-                            print(f"📄 Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"📄 Output: {result.stdout}")
+                            print(f"Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"Output: {result.stdout}")
                         # Record non-zero exit as a failed attempt  
                         record_failed_attempt(unique_save_dir, idx, question, rep, f"Process exited with code {result.returncode}", "exit_code")
                 except subprocess.TimeoutExpired:
-                    print(f"⏰ Question {idx} repetition {rep} timed out after 30 minutes")
+                    print(f"[timeout] Question {idx} repetition {rep} timed out after 30 minutes")
                     # Record timeout as a failed attempt
                     record_failed_attempt(unique_save_dir, idx, question, rep, "Timeout after 30 minutes", "timeout")
                 except Exception as e:
-                    print(f"❌ Question {idx} repetition {rep} failed with error: {e}")
+                    print(f"[error] Question {idx} repetition {rep} failed with error: {e}")
                     # Record general exception as a failed attempt
                     record_failed_attempt(unique_save_dir, idx, question, rep, str(e), "exception")
                 
@@ -593,11 +593,11 @@ async def run_batch_questions(questions, results_file="results.json", repeat=3):
                     pass
     
     except KeyboardInterrupt:
-        print("\n\n🛑 Batch run interrupted by user")
-        print("🧹 Final cleanup of MCP servers...")
+        print("\n\nBatch run interrupted by user")
+        print("Final cleanup of MCP servers...")
         await cleanup_mcp_servers()
     
-    print(f"\n🎉 Batch run completed! Results saved to: {unique_save_dir}")
+    print(f"\nBatch run completed! Results saved to: {unique_save_dir}")
     return unique_save_dir
 
 async def run_batch_questions_from_data(questions_data, results_file="results.json", repeat=3, benchmark_name=None):
@@ -612,8 +612,8 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
     if results_dir:  # Only create directory if there's a path
         os.makedirs(results_dir, exist_ok=True)
     num_entries = len(set((q['original_idx'] for q in questions_data)))
-    print(f"📁 Results will be saved to: {results_file}")
-    print(f"📋 Running {len(questions_data)} sub-questions (from {num_entries} original entries), {repeat} repetitions each")
+    print(f"Results will be saved to: {results_file}")
+    print(f"Running {len(questions_data)} sub-questions (from {num_entries} original entries), {repeat} repetitions each")
     try:
         for idx, question_item in enumerate(questions_data, 1):
             original_idx = question_item['original_idx']
@@ -632,7 +632,7 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
             print(f"Query: {query[:200]}...")
             for rep in range(1, repeat + 1):
                 print(f"\n--- Repetition {rep}/{repeat} for Question {question_id} (Level {level}) ---")
-                print("🧹 Pre-cleaning temp_code directory...")
+                print("Pre-cleaning temp_code directory...")
                 clean_temp_code_directory()
                 # Note: MCP servers are now managed by MCPServerManager and will be reused
                 time.sleep(1)
@@ -658,20 +658,20 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
                         stdin=subprocess.DEVNULL  
                     )
                     if result.returncode == 0:
-                        print(f"✅ Question {question_id} (Level {level}) repetition {rep} completed successfully")
+                        print(f"Question {question_id} (Level {level}) repetition {rep} completed successfully")
                     else:
-                        print(f"❌ Question {question_id} (Level {level}) repetition {rep} failed with return code {result.returncode}")
+                        print(f"[error] Question {question_id} (Level {level}) repetition {rep} failed with return code {result.returncode}")
                         # Show error output for debugging (only when failed)
                         if result.stderr:
-                            print(f"🚨 Error: {result.stderr[:500]}..." if len(result.stderr) > 500 else f"🚨 Error: {result.stderr}")
+                            print(f"[warn] Error: {result.stderr[:500]}..." if len(result.stderr) > 500 else f"[warn] Error: {result.stderr}")
                         if result.stdout:
-                            print(f"📄 Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"📄 Output: {result.stdout}")
+                            print(f"Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"Output: {result.stdout}")
                         record_failed_attempt(results_file, int(level), query, rep, f"Process exited with code {result.returncode}", "exit_code", answer, tolerance)
                 except subprocess.TimeoutExpired:
-                    print(f"⏰ Question {question_id} (Level {level}) repetition {rep} timed out after 30 minutes")
+                    print(f"[timeout] Question {question_id} (Level {level}) repetition {rep} timed out after 30 minutes")
                     record_failed_attempt(results_file, int(level), query, rep, "Timeout after 30 minutes", "timeout", answer, tolerance)
                 except Exception as e:
-                    print(f"❌ Question {question_id} (Level {level}) repetition {rep} failed with error: {e}")
+                    print(f"[error] Question {question_id} (Level {level}) repetition {rep} failed with error: {e}")
                     record_failed_attempt(results_file, int(level), query, rep, str(e), "exception", answer, tolerance)
                 # MCP servers are now managed by MCPServerManager and will be reused
                 time.sleep(0.5)
@@ -683,10 +683,10 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
                 except:
                     pass
     except KeyboardInterrupt:
-        print("\n\n🛑 Batch run interrupted by user")
-        print("🧹 Final cleanup of MCP servers...")
+        print("\n\nBatch run interrupted by user")
+        print("Final cleanup of MCP servers...")
         await cleanup_mcp_servers()
-    print(f"\n🎉 Batch run completed! Results saved to: {results_file}")
+    print(f"\nBatch run completed! Results saved to: {results_file}")
     return results_file
 
 
@@ -705,18 +705,18 @@ def main():
     
     if args.batch:
         if not args.results_file:
-            print("❌ Error: --results-file is required for batch mode")
+            print("[error] Error: --results-file is required for batch mode")
             return
         asyncio.run(run_batch_questions(QUESTIONS, args.results_file, args.repeat))
     elif args.benchmark:
         if not args.results_file:
-            print("❌ Error: --results-file is required for benchmark mode")
+            print("[error] Error: --results-file is required for benchmark mode")
             return
-        print(f"🧪 Testing benchmark from {args.benchmark}")
+        print(f"Testing benchmark from {args.benchmark}")
         # Instead of test_benchmark_question, run all questions in the benchmark
         questions_data = load_questions_from_json(args.benchmark)
         if not questions_data:
-            print("❌ No questions loaded from JSON file!")
+            print("[error] No questions loaded from JSON file!")
             return
         asyncio.run(run_batch_questions_from_data(questions_data, args.results_file, args.repeat, args.benchmark))
     else:
@@ -728,13 +728,13 @@ async def async_single_query_main():
     """
     from datetime import datetime
     
-    query = input("\n🤔 Enter your materials science query (press Enter when done): ").strip()
+    query = input("\nEnter your materials science query (press Enter when done): ").strip()
     
     # Clear Supabase tables and temp code before starting
     supabase_client = get_supabase_client()
     clear_supabase_tables(supabase_client)
     
-    print("🧹 Cleaning temp_code directory...")
+    print("Cleaning temp_code directory...")
     clean_temp_code_directory()
     
     try:
@@ -778,24 +778,24 @@ Processed Output:
                 print(output)
                 
                 # Single-query mode - no need to save to JSON file
-                print(f"📁 Single-query mode - result not saved to file")
+                print(f"Single-query mode - result not saved to file")
                 
             except Exception as e:
-                print(f"⚠️  Workflow error: {e}")
-                output = f"❌ Workflow failed.\n\nError: {str(e)}\n\nTraceback:\n{traceback.format_exc()}\n\n===FINAL_PROCESSED_OUTPUT_START===\nWorkflow Failed\n===FINAL_PROCESSED_OUTPUT_END==="
+                print(f"[warn] Workflow error: {e}")
+                output = f"[error] Workflow failed.\n\nError: {str(e)}\n\nTraceback:\n{traceback.format_exc()}\n\n===FINAL_PROCESSED_OUTPUT_START===\nWorkflow Failed\n===FINAL_PROCESSED_OUTPUT_END==="
                 print(output)
                 
                 # Single-query mode - no need to save error to JSON file
-                print(f"📁 Single-query mode - error not saved to file")
+                print(f"Single-query mode - error not saved to file")
                 
     except KeyboardInterrupt:
-        print("\n\n⚠️  Test interrupted by user")
+        print("\n\n[warn] Test interrupted by user")
     except Exception as e:
-        print(f"\n❌ Error during test: {str(e)}")
+        print(f"\n[error] Error during test: {str(e)}")
         print(traceback.format_exc())
         raise
     finally:
-            print("🧹 Single-query session cleanup completed")
+            print("Single-query session cleanup completed")
 
 if __name__ == "__main__":
     """

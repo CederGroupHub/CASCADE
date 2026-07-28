@@ -254,6 +254,10 @@ This runs predefined questions with multiple repetitions. You can modify the que
 # Navigate to pymatgen-db solution directory
 cd ../benchmark_tasks_and_results/questions_and_answers/data/data_management/pymatgen-db_solution_code
 
+# Download the MongoDB archive for linux from the official MongoDB CDN (only needed once)
+# (sha256: d3f1e74549d34f25ce4788f46e03174e0a4c9c4cca741c0fa406b98fa789fc92)
+wget https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-7.0.8.tgz
+
 # Extract MongoDB archive for linux (only needed once)
 tar -xzf mongodb-linux-x86_64-ubuntu2204-7.0.8.tgz
 

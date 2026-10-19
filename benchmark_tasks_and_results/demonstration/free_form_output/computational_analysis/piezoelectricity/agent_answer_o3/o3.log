@@ -80,7 +80,7 @@ print("Piezoelectric: {}".format("Yes" if has_piezoelectricity else "No"))
 
 Execution Results:
 -----------------
-Structure path: /data/xuhuang/matagent1/materialsagent/data_for_demonstration/structure.json
+Structure path: /app/data_for_demonstration/structure.json
 Space group symbol: I4/mmm (number 139)
 Point group: 4/mmm
 Centrosymmetric: True

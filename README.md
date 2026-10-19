@@ -10,6 +10,9 @@ The fastest way to get started is using Docker.
 
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/)
 - [Git](https://git-scm.com/downloads)
+- An [OpenAI API key](https://platform.openai.com/api-keys) (required)
+- A [Tavily API key](https://www.tavily.com/) (for web search)
+- A [Materials Project API key](https://next-gen.materialsproject.org/) (for Materials Project access)
 - A [Supabase](https://supabase.com) account
 - Neo4j database (local installation)
 
@@ -65,23 +68,20 @@ echo "server.http.listen_address=localhost:7474" >> ~/neo4j/conf/neo4j.conf
 
 ```bash
 cp .env.example .env
-nano .env  # Fill in your API keys and credentials from steps 2-3
+nano .env  # Fill in all API keys and credentials (see the comments in .env.example); Supabase and Neo4j come from steps 2-3
 
-# Set your user ID for Docker (required for correct file permissions)
-echo "UID=$(id -u)" >> .env
-echo "GID=$(id -g)" >> .env
+# Set your user ID for Docker (required for correct file permissions):
+# edit the UID and GID lines in .env to the values printed by
+id -u; id -g
 ```
 
-*Priority: `.env` file takes precedence. If a variable is not set in `.env`, it falls back to shell environment variables.*
+*Docker Compose reads `.env`; a variable exported in your shell overrides it.*
 
 ### 5. Start the Services
 
 ```bash
 # Make sure Supabase and Neo4j are running first. For Neo4j on Linux:
 ~/neo4j/bin/neo4j status
-
-# Create the SQLite database file if it doesn't exist (prevents Docker from mounting it as a directory)
-touch conversational_system/conversations.db
 
 # Start CASCADE with Docker (open cascade.log to view real-time output)
 docker compose up > cascade.log 2>&1 &
@@ -137,7 +137,7 @@ docker compose up --build > cascade.log 2>&1 &
 ## Data Persistence
 
 Data is stored on your local filesystem and persists across container restarts:
-- `./conversational_system/conversations.db` - Conversation history
+- `./conversational_system/data/` - Conversation history (`conversations.db`)
 - `./conversational_system/saved_code/` - Saved code files
 - `./conversational_system/mlruns/` - MLflow tracking data
 
@@ -156,13 +156,13 @@ CASCADE/
 │   ├── core/                        # Orchestrator and DeepSolver agents
 │   ├── deep_solver_with_memory/     # Multi-agent workflow (4-agent architecture)
 │   ├── launch.sh                    # Launch script for local development
-│   ├── conversations.db             # SQLite database (created after first conversation)
+│   ├── data/                        # Conversation store of the Docker deployment
 │   ├── ADAPTIVE_AGENTS.md           # vLLM and non-OpenAI model configuration
 │   └── MLFLOW_TRACING.md            # MLflow tracing guide
 ├── deep_solver_benchmark/           # Benchmark suite and testing
 │   ├── deep_solver/                 # Main agent implementations
 │   ├── deep_solver_free_form/       # Free-form output variant
-│   ├── baselines/                   # Baseline implementations (including Claude Code)
+│   ├── baselines/                   # Baselines (Native, Search & Debug, Claude Code, Codex, OpenClaw)
 │   ├── ablation_studies/            # Ablation study variants
 │   ├── data_for_demonstration/      # Data files for free-form demonstrations
 │   ├── README.md                    # Benchmark overview and quick start
@@ -191,6 +191,21 @@ CASCADE/
 
 | Document | Description |
 |----------|-------------|
-| [Development Guide](deep_solver_benchmark/DEVELOPMENT.md) | Local development setup (No Docker) for conversational system and benchmarks |
+| [Development Guide](deep_solver_benchmark/DEVELOPMENT.md) | Local setup of the conversational system; benchmark runs, execution sandbox, baselines, and memory experiments (Sections 6.5-6.8) |
 | [Adaptive Agents](conversational_system/ADAPTIVE_AGENTS.md) | Using vLLM and non-OpenAI models |
 | [Benchmark README](deep_solver_benchmark/README.md) | Benchmark structure and variants |
+
+---
+
+## Citation
+
+If you use CASCADE or SciSkillBench in your work, please cite our paper:
+
+```bibtex
+@article{huang2025cascade,
+  title={Cascade: Cumulative agentic skill creation through autonomous development and evolution},
+  author={Huang, Xu and Chen, Junwu and Fei, Yuxing and Li, Zhuohan and Schwaller, Philippe and Ceder, Gerbrand},
+  journal={arXiv preprint arXiv:2512.23880},
+  year={2025}
+}
+```

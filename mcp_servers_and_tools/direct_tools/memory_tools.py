@@ -39,7 +39,9 @@ config_dict = {
         "provider": "supabase",
         "config": {
             "connection_string": os.getenv('SUPABASE_DATABASE_URL'),
-            "collection_name": "conversational_memories"
+            # MEM0_COLLECTION_NAME namespaces the vector store so independent
+            # memory experiments (e.g. per-agent memory stores) stay isolated.
+            "collection_name": os.getenv('MEM0_COLLECTION_NAME', 'conversational_memories')
         }
     },
 }

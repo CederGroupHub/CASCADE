@@ -1,0 +1,4 @@
+# uv resolver override for the product (non-locked) install.
+# pymatgen-core>=6.1 requires lxml>=6.1.0, while crawl4ai still declares lxml<6.
+# crawl4ai runs fine on lxml 6, so force lxml>=6.1 to let the closure resolve.
+lxml>=6.1.0

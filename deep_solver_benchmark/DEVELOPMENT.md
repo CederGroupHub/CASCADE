@@ -1,9 +1,9 @@
 # Local Development & Benchmark Guide
 
-This guide covers local development setup (without Docker) and running benchmarks. For quick start with Docker, see the [main README](../README.md).
+This guide covers the local setup of the conversational system (without Docker) and running benchmarks, which execute agent code in a Docker sandbox (Section 6.8). For quick start with Docker, see the [main README](../README.md).
 
 ## Prerequisites
-- Python 3.12 or higher
+- Python 3.12 (the pinned lock file was generated with 3.12.10; with uv, create the environment with `uv venv -p 3.12`)
 - Node.js (to run the third-party Tavily MCP server via npx)
 - Git
 
@@ -22,7 +22,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ## 3. Set Up Virtual Environment
 ```bash
 # Create a new virtual environment
-uv venv
+uv venv -p 3.12
 
 # Activate the virtual environment
 source .venv/bin/activate  # for Linux/Mac
@@ -32,15 +32,17 @@ source .venv/bin/activate  # for Linux/Mac
 
 ## 4. Install Dependencies
 ```bash
-# Install Python dependencies (with some materials science/chemistry packages like pymatgen)
-uv pip install -r deep_solver_benchmark/requirements.txt
+# Pinned benchmark environment (the same pins as docker/Dockerfile.benchmark)
+uv pip install --no-deps -r deep_solver_benchmark/requirements-lock.txt
 
-# Or, to reproduce the exact environment with every transitive dependency pinned:
-# uv pip install -r deep_solver_benchmark/requirements-lock.txt
+# Or, for product use only (looser pins, not the benchmark environment):
+# uv pip install --override deep_solver_benchmark/requirements-overrides.txt -r deep_solver_benchmark/requirements.txt
 
 # Install Playwright browser (required for web crawling in research_server)
 playwright install chromium
 ```
+
+`requirements-lock.txt` is complete (every transitive dependency is pinned), so it is installed with `--no-deps`; `requirements.txt` is the looser install for product use and may resolve to different versions.
 
 ## 5. Configure Environment Variables
 
@@ -49,9 +51,7 @@ cp .env.example .env
 # Edit .env with your API keys and credentials
 ```
 
-The `.env.example` file contains all required variables with comments. Priority: `.env` file > shell environment > code defaults.
-
-Alternatively, you can add `export VAR=value` lines to your `~/.bashrc` (remember to run `source ~/.bashrc` after editing).
+The `.env.example` file contains all required variables with comments. The Python runners and the web app read `.env`, and its values take precedence over the shell environment, so remove placeholder lines you do not fill in; for `docker compose` variable substitution, the shell environment takes precedence over `.env`. Keep the `.env` file even if you export variables in your shell: the benchmark sandbox requires it (Section 6.8).
 
 ### 5.1 Supabase Database Setup
 
@@ -156,7 +156,7 @@ cd conversational_system
 nohup mlflow server --host 127.0.0.1 --port 5001 --backend-store-uri ./mlruns --default-artifact-root ./mlruns > mlflow.log 2>&1 &
 ```
 
-*Note: MLflow data is stored in the `mlruns/` directory where you start the server. Choose the directory based on which component you're testing.*
+*Note: MLflow data is stored in the `mlruns/` directory where you start the server. Choose the directory based on which component you're testing. Run one MLflow server at a time: the Docker setup's `mlflow` service also uses port 5001, so stop it (`docker compose stop mlflow`) before starting the benchmark server here.*
 
 **Security Note:** The MLflow server binds to localhost (127.0.0.1) only. To view the MLflow UI from your local machine while running on a remote server, set up an SSH tunnel:
 
@@ -244,15 +244,15 @@ This starts a single-query session where you can input questions one by one.
 cd deep_solver_benchmark
 python -u test_workflow.py --batch --repeat REPEAT --results-file RESULTS_FILE
 ```
-This runs predefined questions with multiple repetitions. You can modify the question list in `test_workflow.py`.
+This runs the questions listed in `QUESTIONS` in `test_workflow.py` (empty by default; add your own) with multiple repetitions; `RESULTS_FILE` is a directory here, and a timestamped subdirectory is created in it. In `--benchmark` mode `--results-file` is the path of a results JSON file.
 
 **Benchmark Mode** (run benchmark JSONs and compute accuracy):
 
 **Note 1:** Before running pymatgen-db related benchmarks, you need to set up MongoDB and ensure it is active:
 
 ```bash
-# Navigate to pymatgen-db solution directory
-cd ../benchmark_tasks_and_results/questions_and_answers/data/data_management/pymatgen-db_solution_code
+# From the repository root, navigate to the pymatgen-db solution directory
+cd benchmark_tasks_and_results/questions_and_answers/data/data_management/pymatgen-db_solution_code
 
 # Download the MongoDB archive for linux from the official MongoDB CDN (only needed once)
 # (sha256: d3f1e74549d34f25ce4788f46e03174e0a4c9c4cca741c0fa406b98fa789fc92)
@@ -264,11 +264,12 @@ tar -xzf mongodb-linux-x86_64-ubuntu2204-7.0.8.tgz
 # Create test database directory (only needed once)
 mkdir test_db
 
-# Start MongoDB server
-./mongodb-linux-x86_64-ubuntu2204-7.0.8/bin/mongod --dbpath test_db --bind_ip 127.0.0.1 --logpath mongodb.log --fork
+# Start MongoDB server (172.17.0.1 is the default Docker bridge address, which
+# lets the execution sandbox reach it; see Section 6.8). Docker must be running,
+# otherwise binding 172.17.0.1 fails
+./mongodb-linux-x86_64-ubuntu2204-7.0.8/bin/mongod --dbpath test_db --bind_ip 127.0.0.1,172.17.0.1 --logpath mongodb.log --fork
 
-# In a new terminal window, make sure the virtual environment is activated
-cd CASCADE
+# In a new terminal window at the repository root, make sure the virtual environment is activated
 source .venv/bin/activate
 
 # IMPORTANT: Verify you're using the venv's mgdb (not system version)
@@ -286,13 +287,19 @@ python -u pymatgen-db_density_change.py
 *Note: If `which mgdb` shows a path outside the virtual environment (e.g., `~/.local/bin/mgdb`), you may get "ModuleNotFoundError: No module named 'pymatgen.db'". In that case, use the full path: `.venv/bin/mgdb insert -c db.json Li2O`*
 
 **NOTE 2**: XTB is required for xtb benchmarks and must be installed separately: Download from: https://github.com/grimme-lab/xtb/releases
-We used xtb version 6.7.1 (edcfbbe) compiled by 'albert@albert-system' on 2024-07-22
+We used xtb version 6.7.1 (edcfbbe).
 
-**NOTE 3**: The `EnumerateStructureTransformation` in pymatgen is needed for a disorder-order transformation task in the pymatgen_data_process benchmark. It requires the enumlib library to be installed on the system. Instructions for installing enumlib can be found at its Github page: https://github.com/msg-byu/enumlib . Overall, you need to make sure that enum.x and makestr.x (or makeStr.py for more recent versions) are properly compiled and in your executable PATH.
+**NOTE 3**: The `EnumerateStructureTransformation` in pymatgen is needed for a disorder-order transformation task in the pymatgen_data_processing benchmark. It requires the enumlib library to be installed on the system. Instructions for installing enumlib can be found at its Github page: https://github.com/msg-byu/enumlib . Overall, you need to make sure that enum.x and makestr.x (or makeStr.py for more recent versions) are properly compiled and in your executable PATH.
 
-**NOTE 4**: LAMMPS and its Python interface is required for md benchmarks. You may refer to LAMMPS_INSTALLATION_README.md for installation guidance, though the specific setup may vary depending on your system configuration.
+**NOTE 4**: LAMMPS and its Python interface are required for md benchmarks. Installing `requirements-lock.txt` provides both: the pinned PyPI wheel `lammps==2025.7.22.0.0` (a serial build without MPI) includes the Python module and the `lmp` executable (installers warn that this release is yanked; the warning is expected). The md tasks also need `LAMMPS_POTENTIALS` set to a LAMMPS `potentials/` directory containing `Cu_u3.eam`; the wheel ships one:
 
-**Run benchmark tests:**
+```bash
+export LAMMPS_POTENTIALS="$(python -c 'import lammps, os; print(os.path.join(os.path.dirname(lammps.__file__), "share/lammps/potentials"))')"
+```
+
+ [LAMMPS_INSTALLATION_README.md](LAMMPS_INSTALLATION_README.md) describes a full source build if you need additional packages.
+
+**Run benchmark tests:** first extract the benchmark archive and verify the environment as described in `benchmark_tasks_and_results/README.md`, then start the execution sandbox (Section 6.8). Every attempt deletes all rows of the Supabase `extracted_code` table, so use a Supabase project dedicated to benchmarking.
 ```bash
 cd deep_solver_benchmark
 # Example: run a benchmark JSON file and save results to a JSON file
@@ -310,8 +317,8 @@ python -u benchmark_evaluator.py --results-dir ../test_results/results_timestamp
 Results for run_benchmark.sh:
 - Run logs are saved under the `benchmark_tasks_and_results/test_log/` directory
 - Result JSON files are saved under the `benchmark_tasks_and_results/test_results/results_timestamp` directory (`results_timestamp` is a placeholder; replace it with an actual timestamp (default) or your custom directory name)
-- The evaluator writes a consolidated JSON to `benchmark_tasks_and_results/evaluation/` and prints overall, each level (0 or 1), per benchmark JSON file, and per-question accuracy and average execution time to the console
-- Evaluation rule: attempts with processed_output equal to "Workflow Failed" are excluded from both numerator and denominator for accuracy calculation and excluded from average time calculation; attempts marked as "Failed" are included (to measure agent-side failures)
+- The evaluator writes a consolidated JSON to `benchmark_tasks_and_results/evaluation/evaluation_and_accuracy/` (or `--output-dir`) and prints overall, each level (0 or 1), per benchmark JSON file, and per-question accuracy and average execution time to the console
+- Evaluation rule: each attempt is recorded with its answer, `Failed` (no answer from the agent), `Timeout (<limit> s)` (the attempt exceeded `ATTEMPT_TIMEOUT_SECONDS`, default 1800), or `Workflow Failed` (the run stopped without a final answer). `Failed` and `Timeout` count as incorrect; `Workflow Failed` attempts are excluded from the accuracy and average-time calculations.
 
 **For vLLM and Non-OpenAI Models:**
 To use vLLM or other non-OpenAI models, set these environment variables in your `.env` file or shell:
@@ -325,8 +332,101 @@ USE_ADAPTIVE_AGENTS=true
 
 Note: You also need to modify the openai-agents SDK. See [ADAPTIVE_AGENTS.md](../conversational_system/ADAPTIVE_AGENTS.md) for the required SDK modification and vLLM server setup.
 
+**For Anthropic Claude Models:**
+Claude backbones are routed through LiteLLM by `deep_solver/model_factory.py` (install it with `uv pip install 'openai-agents[litellm]==0.2.8'` if you did not install from `requirements-lock.txt`). Set these in your `.env` file or shell:
+
+```bash
+AGENT_MODEL_NAME=claude-sonnet-4-5   # or claude-opus-4-5
+ANTHROPIC_API_KEY=sk-ant-...
+USE_ADAPTIVE_AGENTS=true
+```
+
+Claude backbones run through the adaptive agents, so apply the SDK modification in [ADAPTIVE_AGENTS.md](../conversational_system/ADAPTIVE_AGENTS.md) first. `OPENAI_API_KEY` is still required (tracing and the memory/embedding services use OpenAI models).
+
 ### 6.6 Using Baselines/Ablation Studies
 The `deep_solver_benchmark/baselines/` and `deep_solver_benchmark/ablation_studies/` folders contain baseline and ablation study implementations. For the Claude Code baseline, see [baselines/claude_code/README.md](baselines/claude_code/README.md). For other baselines:
 
-1. **Replace the corresponding code files in `deep_solver_benchmark/deep_solver/`** with the versions in the `baselines/` or `ablation_studies/` folder
-2. **Run the tests as usual** using the methods described in section 6.5 (also supporting vLLM with non-OpenAI models)
+1. **Replace the corresponding code files in `deep_solver_benchmark/deep_solver/`** with the agent files (all `.py` files except `test_workflow*.py`) in the `baselines/` or `ablation_studies/` folder. Files a variant does not ship (e.g. the debug agent) stay in place unused.
+2. **If the variant folder ships a `test_workflow.py`** (Native, Search & Debug, no self-reflection), copy it over `deep_solver_benchmark/test_workflow.py`: these variants run a workflow without the debugging step. For non-OpenAI backbones (vLLM, Claude), copy the variant's `test_workflow_non_openai.py` to `deep_solver_benchmark/test_workflow.py` instead.
+3. **Run the tests as usual** using the methods described in Section 6.5 (also supporting vLLM with non-OpenAI models). The MLflow experiment name defaults to the variant's name for variants that ship a `test_workflow.py` (otherwise `deepsolver_benchmark`); set `MLFLOW_EXPERIMENT_NAME` to choose another.
+
+For example, for the Native baseline (from `deep_solver_benchmark/`; restore the originals afterwards with `git checkout -- deep_solver test_workflow.py && git clean -f deep_solver`):
+
+```bash
+cp baselines/native_baseline/test_workflow.py .
+find baselines/native_baseline -maxdepth 1 -name '*.py' ! -name 'test_workflow*' -exec cp {} deep_solver/ \;
+```
+
+For the Codex and OpenClaw baselines, see [baselines/codex/README.md](baselines/codex/README.md) and [baselines/openclaw/README.md](baselines/openclaw/README.md).
+
+### 6.7 Memory Experiments
+
+The memory-enabled agents in `conversational_system/deep_solver_with_memory/` can be run on the benchmark to study solution memory. The experiments are configured with environment variables:
+
+```bash
+# Select the memory-enabled agent implementation for the benchmark workflow
+DEEP_SOLVER_AGENT_PACKAGE=conversational_system.deep_solver_with_memory
+# Identity under which memories are searched and saved
+MEMORY_USER_ID=<agent-id>
+# Vector-store namespace for this memory store (isolates experiments)
+MEM0_COLLECTION_NAME=<collection>
+```
+
+The memory store uses the same services as the conversational system: the Supabase vector store (`SUPABASE_DATABASE_URL`), OpenAI embeddings, and, when `ENABLE_GRAPH_MEMORY=true` (the default), the Neo4j graph. Under the benchmark harness, the memory-enabled agents return only the final answer so that it can be scored.
+
+- **Mem-Off** (reference): leave `DEEP_SOLVER_AGENT_PACKAGE` and `MEMORY_USER_ID` unset and run the standard workflow.
+- **Self-Mem**: set the variables above with a fresh collection and run the benchmark as in Section 6.5. After each attempt the runner verifies the produced answer against the reference within tolerance and, only if it matches, saves the task solution to memory (never the answer value). A per-user ledger prevents duplicate saves.
+- **Trans-Mem**: point a second model (`AGENT_MODEL_NAME`; the memory-enabled agents use OpenAI-compatible endpoints) at the first agent's memory store (same `MEMORY_USER_ID` and `MEM0_COLLECTION_NAME`) and set `MEMORY_READ_ONLY=true` so the receiving model reads the stored solutions without writing.
+
+Example (Self-Mem, three repetitions of one benchmark file):
+
+```bash
+cd deep_solver_benchmark
+export DEEP_SOLVER_AGENT_PACKAGE=conversational_system.deep_solver_with_memory
+export MEMORY_USER_ID=agent_a MEM0_COLLECTION_NAME=mem_agent_a
+python -u test_workflow.py --benchmark ../benchmark_tasks_and_results/questions_and_answers/computation/simulation/ase.json --repeat 3 --results-file ../benchmark_tasks_and_results/test_results/memory_agent_a/results_ase.json
+```
+
+Saved tasks are tracked in `memory_ledger_<MEMORY_USER_ID>.json` next to the results file; delete it together with the collection to start over.
+
+### 6.8 Execution Sandbox (default for benchmark runs)
+
+Benchmark evaluations execute agent-generated code, scripts, shell commands, and dependency installs inside a dedicated Docker container. Inside the sandbox:
+
+- `benchmark_tasks_and_results/` (questions, answers, and recorded results) is masked out of the filesystem entirely;
+- the MLflow trace directories are masked as well, and services on the host (such as the MLflow server) are unreachable, so a run cannot read the recorded traces (and hence the final answers) of earlier runs;
+- the benchmark archive (on figshare or anywhere else, recognized by its contents) and this project's GitHub repository are unreachable at the network level, also through mirrors and fetch proxies; refused requests are listed in the container log (`docker logs cascade_benchmark`);
+- the repository `.env` (credentials) and git history are masked; sandboxed code receives only `MP_API_KEY`, which the Materials Project tasks need;
+- the repository is mounted read-only at the same absolute path as on the host (agent code writes only to `deep_solver_benchmark/temp_code` and `saved_code`), and `localhost:27017` is forwarded to the MongoDB used by the pymatgen-db tasks, so task semantics are unchanged. MongoDB must listen on an address reachable from containers (the Section 6.5 command binds the Docker bridge address); if it runs elsewhere, set `MONGODB_FORWARD_HOST` and `MONGODB_FORWARD_PORT` in `.env`.
+
+Create `.env` from `.env.example` (Section 5; the sandbox masks this file, so it must exist) and set `REPO_ABS_PATH` in it (or in the shell) to the absolute path of your checkout; the sandbox mounts the repository there, and the sandbox container refuses to start if it is unset. Sandboxed code runs as `SANDBOX_UID:SANDBOX_GID` (default `1000:1000`). Set both in `.env` to the host user that owns the checkout (`id -u`, `id -g`; it must not be root), otherwise sandboxed code cannot write its outputs. The benchmark image builds on the application image, so build that first; its build also copies xTB, enumlib and the LAMMPS potential files from `baselines/claude_code/` (LAMMPS itself comes from the pinned `lammps==2025.7.22.0.0` wheel), so obtain those first as described in [baselines/claude_code/README.md](baselines/claude_code/README.md). Then start the sandbox and verify it before benchmarking (from the repository root):
+
+```bash
+export REPO_ABS_PATH="$(pwd -P)"                    # or set it in .env
+# and in .env: SANDBOX_UID=<output of id -u>, SANDBOX_GID=<output of id -g>
+docker compose build cascade                        # application image (once)
+mkdir -p .git                                       # only if the code was downloaded as an archive, not git-cloned
+docker compose --profile benchmark up -d benchmark
+python deep_solver_benchmark/sandbox_selftest.py   # 25 checks, all must pass
+```
+
+One benchmark sandbox per host is supported: the container (`cascade_benchmark`), the `cascade-egress` network, and the `cascade-egress-ca` volume have fixed names. Run one benchmark job per checkout at a time, since every attempt clears the code directories and the Supabase `extracted_code` cache (see Section 6.5).
+
+`single_question_runner.py` defaults to `EXECUTION_SANDBOX=docker` and refuses to start if the container is not running or does not mount this checkout, or if the Supabase extracted-code cache (and, in memory experiments, the memory store) is unreachable, so a run never proceeds with degraded tools (`test_workflow.py` checks this once before a batch or benchmark run). Set `EXECUTION_SANDBOX=local` to opt out explicitly; the path and command filters in `mcp_servers_and_tools/direct_tools/workspace_tools.py` then remain the only protection.
+
+The sandbox container is also the egress gateway for the Dockerized baseline containers (`claude_code`, `codex`): those run on the internal `cascade-egress` network, whose only route to the internet is the sandbox's filtering proxy, so the same network policy applies to every request these containers make themselves (web search tools that run on the model provider's servers, such as Codex `web_search`, are outside the proxy). Start the sandbox before running those baselines.
+
+During benchmark runs the host-side web tools follow the same source policy: search results from, and fetches of, the benchmark archive host, this project's repository, and local addresses are refused (`tavily_search`, `extract_code_from_url`), and the tools write files only to the code directories. Ordinary conversational use of CASCADE is not restricted.
+
+Credentials used by benchmark runs (see Section 5 and `.env.example` for setup):
+
+| Variable | Used by |
+|---|---|
+| `OPENAI_API_KEY` | GPT backbones (DeepSolver and the in-repo baselines), the Codex and OpenClaw baselines |
+| `ANTHROPIC_API_KEY` | Claude backbones, the `claude_code` baseline |
+| `MP_API_KEY` | Materials Project tasks |
+| `TAVILY_API_KEY` | the CASCADE web-search tool |
+| Supabase variables (Section 5.1) | extracted-code cache |
+| Neo4j variables (Section 5.2) | knowledge graph tools |
+
+The benchmark image (`docker/Dockerfile.benchmark`) bundles the scientific software the benchmarks execute (LAMMPS, xTB, enumlib, Open Babel, and the pinned Python stack). ORCA is license-restricted and optional: to run the ORCA benchmarks, bind-mount your installation into the `benchmark` service at `/opt/orca` (see the commented volume line in `docker-compose.yml`); the `claude_code` baseline image instead copies ORCA in at build time if it is present (see its README).

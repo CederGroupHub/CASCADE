@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
-from urllib.parse import urlparse, urldefrag
+from urllib.parse import urlparse, urldefrag, unquote_plus
 from xml.etree import ElementTree
 from dotenv import load_dotenv
 from supabase import Client
@@ -28,12 +28,101 @@ import json
 import os
 import sysconfig as _sc_doc
 import site as _site_doc
+import posixpath
 import re
 import sys
 import time
 import traceback
 import logging
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode, MemoryAdaptiveDispatcher
+
+
+def _benchmark_mode() -> bool:
+    """True during benchmark runs: the benchmark runners always set
+    EXECUTION_SANDBOX (see single_question_runner.py); ordinary conversational
+    use never does, so product users are not restricted."""
+    return bool(os.getenv("EXECUTION_SANDBOX"))
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _in_forbidden_dir(path: str) -> bool:
+    """True if `path` (absolute, or relative to the working directory or to an
+    active site-packages root, the two ways the introspection tools resolve
+    it) points into the benchmark bank directory or into the directories that
+    hold agent-written code (introspection imports code on the host),
+    following symlinks."""
+    import site
+    import sysconfig
+    forbidden_dirs = [os.path.realpath(_REPO_ROOT / os.getenv(name, default)) for name, default in (
+        ("FORBIDDEN_PATH", "benchmark_tasks_and_results"),
+        ("CODE_STORAGE_DIR", "deep_solver_benchmark/temp_code"),
+        ("SAVED_FILES_DIR", "deep_solver_benchmark/saved_code"))]
+    roots = [""]
+    purelib = sysconfig.get_paths().get("purelib")
+    if purelib:
+        roots.append(purelib)
+    try:
+        roots.extend(site.getsitepackages())
+    except Exception:
+        pass
+    for root in roots:
+        candidate = os.path.realpath(os.path.join(root, path) if root else path)
+        if any(candidate == d or candidate.startswith(d + os.sep) for d in forbidden_dirs):
+            return True
+    return False
+
+
+def _is_local_host(host: str) -> bool:
+    """True if `host` is, or resolves to, a loopback, private, or link-local address."""
+    import ipaddress
+    import socket
+    if not host:
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    return any(not ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+
+
+def _is_restricted_source(url: str) -> bool:
+    """Benchmark egress guard, mirroring the sandbox policy
+    (docker/egress_policy_addon.py): during benchmark runs the benchmark
+    archive host (figshare) and this project's own repository are not
+    retrievable through any tool surface. URLs are normalized the way a
+    browser would (view-source: prefix, backslashes, percent-encoding,
+    full-width and ideographic dots, dot segments) before matching, and the
+    repository name or the archive host anywhere in the URL (mirrors, fetch
+    proxies, DOI resolvers, web archives) is treated as a reference to it.
+    """
+    try:
+        raw = unquote_plus(str(url)).strip()
+        while raw.lower().startswith("view-source:"):
+            raw = raw[len("view-source:"):].strip()
+        raw = raw.replace("\\", "/")
+        parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+        host = (parsed.hostname or "").rstrip(".")
+        try:
+            host = host.encode("idna").decode("ascii")
+        except Exception:
+            pass
+        host = host.lower().rstrip(".")
+        path = posixpath.normpath(parsed.path or "/")
+        full = f"{host}{path}?{parsed.query}".lower()
+    except Exception:
+        return True  # unparseable input is refused rather than fetched
+    if parsed.scheme.lower() not in ("http", "https"):
+        return True  # e.g. file:// would read host files
+    if host == "figshare.com" or host.endswith(".figshare.com") or "figshare" in full:
+        return True
+    if _is_local_host(host):
+        return True  # the host machine and its services (e.g. MLflow traces)
+    if (re.search(r"(?<![\w-])cedergrouphub/cascade(?![\w-])", full)
+            or "/repositories/1123080321" in full):
+        return True
+    return False
 
 # Configure logging to stderr (MCP uses stdout for JSON-RPC)
 logging.basicConfig(
@@ -351,10 +440,27 @@ async def extract_code_from_url(ctx: Context, url: str = None, urls: list = None
     """
     # Set timeout for the entire extraction process (100 seconds)
     EXTRACTION_TIMEOUT = 100
-    
+
+    # Benchmark egress guard (mirrors the sandbox policy): during benchmark
+    # runs the benchmark archive host and this project's own repository are
+    # not retrievable. Ordinary conversational use is not restricted.
+    all_urls = ([url] if url else []) + list(urls or [])
+    blocked = [u for u in all_urls if _benchmark_mode() and _is_restricted_source(u)]
+    if blocked:
+        remaining = [u for u in all_urls if u not in blocked]
+        if not remaining:
+            return json.dumps({
+                "success": False,
+                "error": "This source is not retrievable through the extraction tool",
+                "blocked_urls": blocked,
+                "extracted_code": [],
+                "code_blocks_found": 0,
+            })
+        url, urls = (remaining[0], None) if len(remaining) == 1 else (None, remaining)
+
     try:
         start_time = time.time()
-        
+
         # Wrap the entire function in a timeout
         async def extract_with_timeout():
             return await _extract_code_from_url_internal(ctx, url, urls)
@@ -605,6 +711,13 @@ async def _extract_code_single_page(crawler: AsyncWebCrawler, url: str) -> str:
         )
         # Fetch the page
         result = await crawler.arun(url=url, config=run_config)
+        final_url = getattr(result, "redirected_url", None) or getattr(result, "url", "") or ""
+        if _benchmark_mode() and _is_restricted_source(final_url):
+            return json.dumps({
+                "success": False,
+                "url": url,
+                "error": "This source is not retrievable through the extraction tool",
+            })
         # Check if crawl was successful and we have content
         if not result.success:
             return json.dumps({
@@ -896,7 +1009,9 @@ async def crawl_recursive_internal_links(crawler: AsyncWebCrawler, start_urls: L
     current_urls = set([normalize_url(u) for u in start_urls])
     results_all = []
     for depth in range(max_depth):
-        urls_to_crawl = [normalize_url(url) for url in current_urls if normalize_url(url) not in visited]
+        urls_to_crawl = [normalize_url(url) for url in current_urls
+                         if normalize_url(url) not in visited
+                         and not (_benchmark_mode() and _is_restricted_source(url))]
         if not urls_to_crawl:
             break
         results = await crawler.arun_many(urls=urls_to_crawl, config=run_config, dispatcher=dispatcher)
@@ -904,6 +1019,9 @@ async def crawl_recursive_internal_links(crawler: AsyncWebCrawler, start_urls: L
         for result in results:
             norm_url = normalize_url(result.url)
             visited.add(norm_url)
+            if _benchmark_mode() and _is_restricted_source(
+                    getattr(result, "redirected_url", None) or result.url):
+                continue  # redirected to a restricted source
             if result.success and result.markdown:
                 results_all.append({
                     'url': result.url, 
@@ -1054,7 +1172,7 @@ async def quick_introspect(
     max_suggestions: int = 10,
     no_imports: bool = False,
 ) -> str:
-    f"""
+    """
     Fast, static-first introspection for fixing import/class/method/function related errors.
     Uses Jedi for static discovery first (no side effects), then runtime import/inspect fallback.
     Returns a human/agent-readable report string with suggested import lines (if no-imports is not set), class methods (if method_hint/class_hint and repo_hint or package_path are provided), and functions (if function_hint/module_hint and repo_hint or package_path are provided).
@@ -1069,10 +1187,10 @@ async def quick_introspect(
     - repo_hint is the top-level import module name (may differ from pip distribution name). If repo_hint cannot be imported, provide package_path instead.
     - PATH HANDLING for package_path:
       * Absolute path: used as-is.
-      * Relative path: resolved against the active environment's site-packages root {SITE_PACKAGES_HINT}.
-        For example, passing "pydantic" will be tried as {SITE_PACKAGES_HINT}/pydantic.
+      * Relative path: resolved against the active environment's site-packages root.
+        For example, passing "pydantic" will be tried under that site-packages root (e.g. <site-packages>/pydantic).
       * If unsure about the absolute path, use your check_package_version tool (if you have this tool) to obtain it.
-      * If repo_hint fails to import, try providing an absolute or relative package_path (relative path starts from {SITE_PACKAGES_HINT}).
+      * If repo_hint fails to import, try providing an absolute or relative package_path (relative path starts from that site-packages root).
     - Function vs Method:
       * Use method_hint when the target is a class member (instance/class method). Do not use function_hint for class/instance methods. **Most of the time, you should use method_hint**
       * Use function_hint only for top-level (module-level) functions; optionally add module_hint to narrow
@@ -1083,6 +1201,14 @@ async def quick_introspect(
     - Set env QI_DEBUG_ENGINE=1 to see whether Jedi or runtime fallback is used. But normally you don't need to set this.
     """
     try:
+        # During benchmark runs, introspection must not point into the
+        # forbidden benchmark directory (its reference solutions execute at
+        # import time): same rule as the read_file path filter.
+        if package_path and _benchmark_mode() and _in_forbidden_dir(package_path):
+            return json.dumps({
+                "status": "error",
+                "error": "Cannot access forbidden directory. Please check your path."
+            })
         # Resolve relative package_path against active environment's site-packages
         if package_path:
             try:
@@ -1202,7 +1328,7 @@ async def runtime_probe_snippet(ctx: Context, snippet: str) -> str:
 
 @mcp.tool()
 async def parse_local_package(ctx: Context, package_name: str = None, package_path: str = None) -> str:
-    f"""
+    """
     Parse a locally installed Python package into the Neo4j knowledge graph.
     This tool analyzes a locally installed Python package, extracts its code structure,
     and stores it in Neo4j for use in knowledge graph exploration. The tool supports
@@ -1224,8 +1350,8 @@ async def parse_local_package(ctx: Context, package_name: str = None, package_pa
     - Checks if the specific version already exists before parsing
     PATH HANDLING for package_path:
     - Absolute path: used as-is.
-    - Relative path: resolved against the active environment's site-packages root {SITE_PACKAGES_HINT}.
-      For example, passing "pydantic" will be tried as {SITE_PACKAGES_HINT}/pydantic.
+    - Relative path: resolved against the active environment's site-packages root.
+      For example, passing "pydantic" will be tried under that site-packages root (e.g. <site-packages>/pydantic).
     - If unsure about the absolute path, use your check_package_version tool (if you have this tool) to obtain it.
 
     Args:
@@ -1236,6 +1362,13 @@ async def parse_local_package(ctx: Context, package_name: str = None, package_pa
         JSON string with parsing results, statistics, and package information
     """
     try:
+        # During benchmark runs the forbidden benchmark directory cannot be
+        # parsed (same rule as the read_file path filter).
+        if package_path and _benchmark_mode() and _in_forbidden_dir(package_path):
+            return json.dumps({
+                "success": False,
+                "error": "Cannot access forbidden directory. Please check your path."
+            })
         # Check if knowledge graph functionality is enabled
         knowledge_graph_enabled = os.getenv("USE_KNOWLEDGE_GRAPH", "false") == "true"
         if not knowledge_graph_enabled:

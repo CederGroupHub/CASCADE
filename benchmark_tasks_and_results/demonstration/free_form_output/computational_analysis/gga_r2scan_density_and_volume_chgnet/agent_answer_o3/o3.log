@@ -238,7 +238,7 @@ print("Analysis complete.")
 
 Execution Results:
 -----------------
-Dataset path detected: /data/xuhuang/matagent1/materialsagent/data_for_demonstration/icsd_structure.json
+Dataset path detected: /app/data_for_demonstration/icsd_structure.json
 Total structures loaded: 10
 Initialising CHGNet models …
 CHGNet v0.3.0 initialized with 412,525 parameters
@@ -255,7 +255,7 @@ Summary (mean ± std):
   Δrho_gga: -0.099 ± 0.110
    Δrho_r2: -0.004 ± 0.036
 
-All results saved to /data/xuhuang/matagent1/materialsagent/research_agent/temp_code/chgnet_icsd_analysis_outputs
+All results saved to /app/temp_code/chgnet_icsd_analysis_outputs
 Analysis complete.
 
 Processed Output:

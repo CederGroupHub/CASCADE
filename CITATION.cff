@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use CASCADE or SciSkillBench, please cite the paper below."
+title: "CASCADE: Cumulative Agentic Skill Creation through Autonomous Development and Evolution"
+authors:
+  - family-names: Huang
+    given-names: Xu
+  - family-names: Chen
+    given-names: Junwu
+  - family-names: Fei
+    given-names: Yuxing
+  - family-names: Li
+    given-names: Zhuohan
+  - family-names: Schwaller
+    given-names: Philippe
+  - family-names: Ceder
+    given-names: Gerbrand
+repository-code: "https://github.com/CederGroupHub/CASCADE"
+preferred-citation:
+  type: article
+  title: "Cascade: Cumulative agentic skill creation through autonomous development and evolution"
+  authors:
+    - family-names: Huang
+      given-names: Xu
+    - family-names: Chen
+      given-names: Junwu
+    - family-names: Fei
+      given-names: Yuxing
+    - family-names: Li
+      given-names: Zhuohan
+    - family-names: Schwaller
+      given-names: Philippe
+    - family-names: Ceder
+      given-names: Gerbrand
+  year: 2025
+  journal: "arXiv preprint arXiv:2512.23880"
+  identifiers:
+    - type: other
+      value: "arXiv:2512.23880"
+      description: arXiv preprint

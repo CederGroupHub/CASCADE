@@ -206,6 +206,9 @@ async def get_repo_extractor():
 
 # Import helper functions directly from research_mcp.py
 from research_mcp import (
+    _benchmark_mode,
+    _is_restricted_source,
+    _in_forbidden_dir,
     crawl_batch,
     crawl_recursive_internal_links,
     crawl_markdown_file,
@@ -266,7 +269,24 @@ async def extract_code_from_url(
     """
     # Set timeout for the entire extraction process (100 seconds)
     EXTRACTION_TIMEOUT = 100
-    
+
+    # Benchmark egress guard (mirrors the sandbox policy): during benchmark
+    # runs the benchmark archive host and this project's own repository are
+    # not retrievable. Ordinary conversational use is not restricted.
+    all_urls = ([url] if url else []) + list(urls or [])
+    blocked = [u for u in all_urls if _benchmark_mode() and _is_restricted_source(u)]
+    if blocked:
+        remaining = [u for u in all_urls if u not in blocked]
+        if not remaining:
+            return json.dumps({
+                "success": False,
+                "error": "This source is not retrievable through the extraction tool",
+                "blocked_urls": blocked,
+                "extracted_code": [],
+                "code_blocks_found": 0,
+            })
+        url, urls = (remaining[0], None) if len(remaining) == 1 else (None, remaining)
+
     try:
         start_time = time.time()
         
@@ -556,7 +576,7 @@ async def quick_introspect(
     max_suggestions: int = 10,
     no_imports: bool = False,
 ) -> str:
-    f"""
+    """
     Fast, static-first introspection for fixing import/class/method/function related errors.
     Uses Jedi for static discovery first (no side effects), then runtime import/inspect fallback.
     Returns a human/agent-readable report string with suggested import lines (if no-imports is not set), class methods (if method_hint/class_hint and repo_hint or package_path are provided), and functions (if function_hint/module_hint and repo_hint or package_path are provided).
@@ -571,10 +591,10 @@ async def quick_introspect(
     - repo_hint is the top-level import module name (may differ from pip distribution name). If repo_hint cannot be imported, provide package_path instead.
     - PATH HANDLING for package_path:
       * Absolute path: used as-is.
-      * Relative path: resolved against the active environment's site-packages root {SITE_PACKAGES_HINT}.
-        For example, passing "pydantic" will be tried as {SITE_PACKAGES_HINT}/pydantic.
+      * Relative path: resolved against the active environment's site-packages root.
+        For example, passing "pydantic" will be tried under that site-packages root (e.g. <site-packages>/pydantic).
       * If unsure about the absolute path, use your check_package_version tool to obtain it if you have this tool.
-      * If repo_hint fails to import, try providing an absolute or relative package_path (relative path starts from {SITE_PACKAGES_HINT}).
+      * If repo_hint fails to import, try providing an absolute or relative package_path (relative path starts from that site-packages root).
     - Function vs Method:
       * Use method_hint when the target is a class member (instance/class method). Do not use function_hint for class/instance methods. **Most of the time, you should use method_hint**
       * Use function_hint only for top-level (module-level) functions; optionally add module_hint to narrow
@@ -585,6 +605,13 @@ async def quick_introspect(
     - Set env QI_DEBUG_ENGINE=1 to see whether Jedi or runtime fallback is used. But normally you don't need to set this.
     """
     try:
+        # During benchmark runs, introspection must not point into the
+        # forbidden benchmark directory (its reference solutions execute at
+        # import time): same rule as the read_file path filter, which is also
+        # active only in benchmark mode.
+        if package_path and _benchmark_mode() and _in_forbidden_dir(package_path):
+            return json.dumps({"status": "error",
+                               "error": "Cannot access forbidden directory. Please check your path."})
         # Resolve relative package_path against active environment's site-packages
         if package_path:
             try:
@@ -708,7 +735,7 @@ async def parse_local_package(
     package_name: str = None,
     package_path: str = None
 ) -> str:
-    f"""
+    """
     Parse a locally installed Python package into the Neo4j knowledge graph.
     This tool analyzes a locally installed Python package, extracts its code structure,
     and stores it in Neo4j for use in knowledge graph exploration. The tool supports
@@ -730,8 +757,8 @@ async def parse_local_package(
     - Checks if the specific version already exists before parsing
     PATH HANDLING for package_path:
     - Absolute path: used as-is.
-    - Relative path: resolved against the active environment's site-packages root {SITE_PACKAGES_HINT}.
-      For example, passing "pydantic" will be tried as {SITE_PACKAGES_HINT}/pydantic.
+    - Relative path: resolved against the active environment's site-packages root.
+      For example, passing "pydantic" will be tried under that site-packages root (e.g. <site-packages>/pydantic).
     - If unsure about the absolute path, use your check_package_version tool (if you have this tool) to obtain it.
 
     Args:
@@ -741,6 +768,11 @@ async def parse_local_package(
         JSON string with parsing results, statistics, and package information
     """
     try:
+        # During benchmark runs the forbidden benchmark directory cannot be
+        # parsed (same rule as the read_file path filter).
+        if package_path and _benchmark_mode() and _in_forbidden_dir(package_path):
+            return json.dumps({"success": False,
+                               "error": "Cannot access forbidden directory. Please check your path."})
         # Check if knowledge graph functionality is enabled
         knowledge_graph_enabled = os.getenv("USE_KNOWLEDGE_GRAPH", "false") == "true"
         if not knowledge_graph_enabled:

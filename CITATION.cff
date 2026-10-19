@@ -37,3 +37,23 @@ preferred-citation:
     - type: other
       value: "arXiv:2512.23880"
       description: arXiv preprint
+references:
+  - type: data
+    title: "SciSkillBench: CASCADE Benchmark for Evaluating LLM Agents on Scientific Tasks"
+    authors:
+      - family-names: Huang
+        given-names: Xu
+      - family-names: Chen
+        given-names: Junwu
+      - family-names: Fei
+        given-names: Yuxing
+      - family-names: Li
+        given-names: Zhuohan
+      - family-names: Schwaller
+        given-names: Philippe
+      - family-names: Ceder
+        given-names: Gerbrand
+    doi: "10.6084/m9.figshare.30924998"
+    year: 2025
+    publisher:
+      name: "figshare"

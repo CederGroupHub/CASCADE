@@ -49,11 +49,14 @@ RUN pip install uv
 
 # Copy requirements first for better caching
 COPY docker/requirements-docker.txt /tmp/requirements.txt
+COPY docker/requirements-docker-overrides.txt /tmp/requirements-overrides.txt
 
-# Create virtual environment at /app/.venv (tools expect this path)
+# Create virtual environment at /app/.venv (tools expect this path).
+# The override forces lxml>=6.1 (pymatgen-core needs it; crawl4ai declares <6
+# but runs on 6) so the closure resolves.
 RUN uv venv /app/.venv \
     && . /app/.venv/bin/activate \
-    && uv pip install -r /tmp/requirements.txt
+    && uv pip install --override /tmp/requirements-overrides.txt -r /tmp/requirements.txt
 
 # Copy the application code
 COPY . /app

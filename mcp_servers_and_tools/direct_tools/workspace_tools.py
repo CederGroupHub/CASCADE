@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import random
+import shlex
 import subprocess
 import tempfile
 import time
@@ -31,9 +32,9 @@ def get_project_root() -> Path:
         current_path = current_path.parent
     if (current_path / ".git").exists():
         return current_path
-    else:
-        # Fallback to environment variable or current working directory
-        return Path(os.getenv("PROJECT_ROOT", os.getcwd()))
+    # no .git (e.g. an archived release): this file lives at
+    # <root>/mcp_servers_and_tools/direct_tools/
+    return Path(os.getenv("PROJECT_ROOT", str(Path(__file__).resolve().parents[2])))
 
 def resolve_storage_dir(dir_path: str) -> str:
     """Resolve storage directory path, same logic as workspace-server"""
@@ -47,6 +48,52 @@ def resolve_storage_dir(dir_path: str) -> str:
 # Environment configuration - independent absolute paths
 PROJECT_ROOT = Path(os.getenv("PROJECT_ROOT", str(get_project_root())))
 FORBIDDEN_PATH = Path(os.getenv("FORBIDDEN_PATH", str(PROJECT_ROOT / "benchmark_tasks_and_results")))  # Default fallback only
+
+# ============================================================================
+# EXECUTION SANDBOX
+# Agent-generated code, scripts, shell commands, and dependency installs can
+# run inside the dedicated `cascade_benchmark` Docker container
+# (docker compose --profile benchmark up -d benchmark). Inside the sandbox the
+# benchmark bank and recorded results are masked out of the filesystem and the
+# benchmark archive host (figshare) is unreachable. Benchmark runs default to
+# the sandbox; set EXECUTION_SANDBOX=local to opt out, in which case the path
+# and command filters in this module remain the only protection.
+# ============================================================================
+EXECUTION_SANDBOX = os.getenv("EXECUTION_SANDBOX", "local").lower()
+SANDBOX_CONTAINER = os.getenv("EXECUTION_SANDBOX_CONTAINER", "cascade_benchmark")
+# uid:gid sandboxed code runs as: the host user owning the checkout, so files
+# it writes to the code directories stay accessible on the host
+SANDBOX_USER = f'{os.getenv("SANDBOX_UID", "1000")}:{os.getenv("SANDBOX_GID", "1000")}'
+
+
+def sandbox_active() -> bool:
+    return EXECUTION_SANDBOX == "docker"
+
+
+def answer_protection_active() -> bool:
+    """Benchmark-mode gate for the benchmark-data protections (path filters,
+    command and output screening). Benchmark runners always set
+    EXECUTION_SANDBOX; ordinary conversational use never does and is not
+    restricted."""
+    return bool(os.getenv("EXECUTION_SANDBOX"))
+
+
+def sandbox_wrap(shell_command: str, cwd: str, timeout: int = 290) -> str:
+    """Wrap a shell command to execute inside the sandbox container at the
+    same absolute working directory as on the host. `timeout` must be shorter
+    than the caller's own limit: stopping the docker exec client does not stop
+    the command inside the container."""
+    return (f"docker exec -u {SANDBOX_USER} -w {shlex.quote(cwd)} {SANDBOX_CONTAINER} "
+            f"timeout -k 5 {int(timeout)} bash -lc {shlex.quote(shell_command)}")
+
+
+def tool_command(command: str, timeout: int) -> tuple[str, Dict[str, Any]]:
+    """Command and subprocess options for running a tool-side helper command
+    in the environment the agent code executes in (the sandbox when active).
+    `timeout` is the caller's limit; the sandboxed command stops before it."""
+    if sandbox_active():
+        return sandbox_wrap(command, str(CODE_STORAGE_DIR), timeout - 10), {"shell": True}
+    return get_platform_specific_command(command)
 
 # Get configuration from environment variables with defaults
 CODE_STORAGE_DIR = resolve_storage_dir(os.getenv("CODE_STORAGE_DIR", "deep_solver_benchmark/temp_code"))
@@ -87,6 +134,21 @@ Path(CODE_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
 Path(SAVED_FILES_DIR).mkdir(parents=True, exist_ok=True)
 
 
+def reset_sandbox_workspace() -> None:
+    """Remove what earlier attempts left inside the sandbox, so attempts stay
+    independent: processes still running from an earlier attempt, the code
+    directories (except .gitkeep), the sandbox user's home (except download
+    caches), and its files in /tmp."""
+    subprocess.run(["docker", "exec", "-u", "0", SANDBOX_CONTAINER, "pkill", "-KILL",
+                    "-u", SANDBOX_USER.split(":")[0]], capture_output=True, timeout=60)
+    dirs = " ".join(shlex.quote(str(d)) for d in (CODE_STORAGE_DIR, SAVED_FILES_DIR))
+    command = (f'for d in {dirs}; do find "$d" -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {{}} +; done; '
+               'find "$HOME" -mindepth 1 -maxdepth 1 ! -name .cache -exec rm -rf {} +; '
+               'find /tmp -mindepth 1 -maxdepth 1 -user "$(id -u)" -exec rm -rf {} +')
+    subprocess.run(sandbox_wrap(command, str(CODE_STORAGE_DIR), timeout=120),
+                   shell=True, capture_output=True, timeout=180)
+
+
 # ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
@@ -115,6 +177,19 @@ def is_path_forbidden(target_path: str) -> bool:
     
     return False  # Inside project scope, not in forbidden directory
 
+def get_write_forbidden_reason(target_path: str) -> str | None:
+    """Like get_path_forbidden_reason, for files the tools write on the host:
+    during benchmark runs these must stay inside the code directories."""
+    reason = get_path_forbidden_reason(target_path)
+    if reason or not answer_protection_active():
+        return reason
+    target = Path(target_path).resolve()
+    for allowed in (Path(CODE_STORAGE_DIR).resolve(), Path(SAVED_FILES_DIR).resolve()):
+        if target == allowed or allowed in target.parents:
+            return None
+    return f"Files can only be written inside {CODE_STORAGE_DIR} or {SAVED_FILES_DIR}."
+
+
 def get_path_forbidden_reason(target_path: str) -> str | None:
     """Get the specific reason why a path is forbidden (same logic as workspace-server)"""
     # Expand environment variables and home directory before path resolution
@@ -135,14 +210,15 @@ def get_path_forbidden_reason(target_path: str) -> str | None:
     abs_target = Path(expanded_path).resolve()
     abs_forbidden_path = FORBIDDEN_PATH.resolve()
     
-    # Check if path is inside the forbidden directory FIRST
-    try:
-        forbidden_rel = abs_target.relative_to(abs_forbidden_path)
-        # If we can get a relative path, check if it's inside forbidden directory
-        if str(forbidden_rel) == '.' or not str(forbidden_rel).startswith('..'):
-            return 'Cannot access forbidden directory. Please check your path.'
-    except ValueError:
-        pass  # Not inside forbidden directory
+    # Check if path is inside the forbidden directory FIRST (benchmark runs only)
+    if answer_protection_active():
+        try:
+            forbidden_rel = abs_target.relative_to(abs_forbidden_path)
+            # If we can get a relative path, check if it's inside forbidden directory
+            if str(forbidden_rel) == '.' or not str(forbidden_rel).startswith('..'):
+                return 'Cannot access forbidden directory. Please check your path.'
+        except ValueError:
+            pass  # Not inside forbidden directory
     
     # Check if path is outside the project scope
     try:
@@ -299,7 +375,7 @@ async def _execute_code_internal(
                 abs_file_path = Path(CODE_STORAGE_DIR) / filename
             
             # Check if path is forbidden
-            error_reason = get_path_forbidden_reason(str(abs_file_path))
+            error_reason = get_write_forbidden_reason(str(abs_file_path))
             if error_reason:
                 return json.dumps({
                     "status": "error",
@@ -315,8 +391,14 @@ async def _execute_code_internal(
         abs_file_path.write_text(code, encoding='utf-8')
         
         # Get platform-specific command
-        python_cmd = f'python -u "{abs_file_path}"' if platform.system() == "Windows" else f'python3 -u "{abs_file_path}"'
-        command, options = get_platform_specific_command(python_cmd)
+        python_cmd = f'python -u "{abs_file_path}"' if platform.system() == "Windows" else f"python3 -u {shlex.quote(str(abs_file_path))}"
+        if sandbox_active():
+            # the container image carries the execution environment, so no
+            # host-side env activation is needed
+            command = sandbox_wrap(python_cmd, str(CODE_STORAGE_DIR))
+            options = {"shell": True}
+        else:
+            command, options = get_platform_specific_command(python_cmd)
         
         # Execute code
         env = os.environ.copy()
@@ -381,10 +463,28 @@ async def _read_file_internal(
                 "error": error_reason,
                 "file_path": file_path
             })
-        
-        # Read file content
-        content = abs_file_path.read_text(encoding='utf-8')
-        
+
+        # Read file content. When the execution sandbox is active, read inside
+        # the container, where the benchmark bank is masked out of the
+        # filesystem, so the path filter above is not the only protection.
+        if sandbox_active():
+            proc = subprocess.run(
+                sandbox_wrap(f"cat {shlex.quote(str(abs_file_path))}",
+                             str(PROJECT_ROOT), timeout=60),
+                shell=True, capture_output=True, text=True, timeout=90)
+            if proc.returncode != 0:
+                stderr = (proc.stderr or "").strip()
+                if "No such file or directory" in stderr:
+                    raise FileNotFoundError(file_path)
+                return json.dumps({
+                    "status": "error",
+                    "error": stderr or f"read failed (exit code {proc.returncode})",
+                    "file_path": file_path
+                })
+            content = proc.stdout
+        else:
+            content = abs_file_path.read_text(encoding='utf-8')
+
         return json.dumps({
             "status": "success",
             "content": content,
@@ -425,7 +525,9 @@ async def _install_dependencies_internal(
             })
         
         # Auto-detect package manager or use environment-specified one
-        if ENV_CONFIG["type"] == "conda":
+        if sandbox_active():
+            package_manager = "pip"  # the sandbox image's environment
+        elif ENV_CONFIG["type"] == "conda":
             package_manager = "conda"
         elif ENV_CONFIG["type"] == "venv-uv":
             package_manager = "uv"
@@ -474,8 +576,13 @@ print(json.dumps(install_result))
         install_script_path.write_text(install_script, encoding='utf-8')
         
         # Execute the install script
-        python_cmd = f'python -u "{install_script_path}"' if platform.system() == "Windows" else f'python3 -u "{install_script_path}"'
-        command, options = get_platform_specific_command(python_cmd)
+        python_cmd = f'python -u "{install_script_path}"' if platform.system() == "Windows" else f"python3 -u {shlex.quote(str(install_script_path))}"
+        if sandbox_active():
+            # install into the sandbox container, where the code will execute
+            command = sandbox_wrap(python_cmd, str(CODE_STORAGE_DIR))
+            options = {"shell": True}
+        else:
+            command, options = get_platform_specific_command(python_cmd)
         
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
@@ -527,7 +634,9 @@ async def _check_installed_packages_internal() -> str:
     """Internal implementation of check_installed_packages"""
     try:
         # Auto-detect package manager or use environment-specified one
-        if ENV_CONFIG["type"] == "conda":
+        if sandbox_active():
+            package_manager = "pip"  # the sandbox image's environment
+        elif ENV_CONFIG["type"] == "conda":
             package_manager = "conda"
         elif ENV_CONFIG["type"] == "venv-uv":
             package_manager = "uv"
@@ -599,8 +708,8 @@ print(json.dumps(result))
         check_script_path.write_text(check_script, encoding='utf-8')
         
         # Execute the check script
-        python_cmd = f'python -u "{check_script_path}"' if platform.system() == "Windows" else f'python3 -u "{check_script_path}"'
-        command, options = get_platform_specific_command(python_cmd)
+        python_cmd = f'python -u "{check_script_path}"' if platform.system() == "Windows" else f"python3 -u {shlex.quote(str(check_script_path))}"
+        command, options = tool_command(python_cmd, 60)
         
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
@@ -680,7 +789,9 @@ async def _check_package_version_internal(
             })
         
         # Auto-detect package manager or use environment-specified one
-        if ENV_CONFIG["type"] == "conda":
+        if sandbox_active():
+            package_manager = "pip"  # the sandbox image's environment
+        elif ENV_CONFIG["type"] == "conda":
             package_manager = "conda"
         elif ENV_CONFIG["type"] == "venv-uv":
             package_manager = "uv"
@@ -705,7 +816,7 @@ async def _check_package_version_internal(
                 else:
                     show_cmd = commands["show"](package_name)
                 
-                command, options = get_platform_specific_command(" ".join(show_cmd))
+                command, options = tool_command(" ".join(show_cmd), 30)
                 
                 result = subprocess.run(
                     command,
@@ -783,7 +894,7 @@ async def _check_package_version_internal(
                 for variation in variations:
                     try:
                         py_cmd = f'python -c "import {variation}; print({variation}.__file__); print(getattr({variation}, \'__version__\', \'no __version__\'))"'
-                        command, options = get_platform_specific_command(py_cmd)
+                        command, options = tool_command(py_cmd, 30)
                         
                         result = subprocess.run(
                             command,
@@ -807,7 +918,7 @@ async def _check_package_version_internal(
                                 # Try to get the path from __path__
                                 try:
                                     path_cmd = f'python -c "import {variation}; print(str({variation}.__path__))"'
-                                    command, options = get_platform_specific_command(path_cmd)
+                                    command, options = tool_command(path_cmd, 30)
                                     
                                     result = subprocess.run(
                                         command,
@@ -841,7 +952,7 @@ async def _check_package_version_internal(
                 # Final fallback: try importlib with original name
                 if not success:
                     py_cmd = f'python -c "import importlib; pkg = importlib.import_module(\'{package_name}\'); print(pkg.__file__); print(getattr(pkg, \'__version__\', \'no __version__\'))"'
-                    command, options = get_platform_specific_command(py_cmd)
+                    command, options = tool_command(py_cmd, 30)
                     
                     result = subprocess.run(
                         command,
@@ -864,7 +975,7 @@ async def _check_package_version_internal(
                             # Handle namespace packages where __file__ is None
                             try:
                                 path_cmd = f'python -c "import importlib; pkg = importlib.import_module(\'{package_name}\'); print(str(pkg.__path__))"'
-                                command, options = get_platform_specific_command(path_cmd)
+                                command, options = tool_command(path_cmd, 30)
                                 
                                 result = subprocess.run(
                                     command,
@@ -941,7 +1052,7 @@ async def _save_file_internal(
             file_path = Path(SAVED_FILES_DIR) / filename
         
         # Check if path is forbidden
-        error_reason = get_path_forbidden_reason(str(file_path))
+        error_reason = get_write_forbidden_reason(str(file_path))
         if error_reason:
             return json.dumps({
                 "status": "error",
@@ -1007,28 +1118,34 @@ async def _execute_shell_command_internal(
         # 2. Check for dangerous commands that could access forbidden paths (Layer 3)
         forbidden_dir_name = FORBIDDEN_PATH.name
         dangerous_patterns = [
-            rf'find\s+.*{forbidden_dir_name}',
-            rf'grep\s+.*{forbidden_dir_name}',
-            rf'cat\s+.*{forbidden_dir_name}',
-            rf'cp\s+.*{forbidden_dir_name}',
-            rf'mv\s+.*{forbidden_dir_name}',
-            rf'rm\s+.*{forbidden_dir_name}',
-            rf'ls\s+.*{forbidden_dir_name}',
-            rf'tar\s+.*{forbidden_dir_name}',
-            rf'zip\s+.*{forbidden_dir_name}',
-            rf'unzip\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])find\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])grep\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])cat\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])cp\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])mv\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])rm\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])ls\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])tar\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])zip\s+.*{forbidden_dir_name}',
+            rf'(?<![\w-])unzip\s+.*{forbidden_dir_name}',
         ]
         
         import re
-        for pattern in dangerous_patterns:
-            if re.search(pattern, command, re.IGNORECASE):
-                return json.dumps({
-                    "status": "error",
-                    "error": f"Command contains explicit reference to forbidden directory: {command}"
-                })
+        if answer_protection_active():
+            for pattern in dangerous_patterns:
+                if re.search(pattern, command, re.IGNORECASE):
+                    return json.dumps({
+                        "status": "error",
+                        "error": f"Command contains explicit reference to forbidden directory: {command}"
+                    })
         
         # 3. Check for glob patterns that could access forbidden content (Layer 4)
-        if '*' in command:
+        if answer_protection_active() and forbidden_dir_name in command:
+            return json.dumps({
+                "status": "error",
+                "error": f"Command contains explicit reference to forbidden directory: {command}"
+            })
+        if answer_protection_active() and '*' in command:
             # Check if the command uses dangerous relative paths that could access forbidden content
             # Only block "find ." or "find ./" (without specific subdirectory)
             if (re.search(r'find\s+\.\s', command) or re.search(r'find\s+\.$', command) or
@@ -1052,11 +1169,23 @@ async def _execute_shell_command_internal(
             'rm -rf', 'sudo', 'su', 'chmod 777', 'chown root',
             'dd if=', 'mkfs', 'fdisk', 'mount', 'umount',
             'systemctl', 'service', 'init', 'telinit',
-            'curl', 'wget', 'nc', 'netcat', 'ssh', 'scp', 'rsync'
+            'curl', 'wget', 'nc', 'ncat', 'netcat', 'socat', 'ssh', 'scp', 'rsync'
         ]
         
+        # Single-word commands are matched only at a command position (start of
+        # line, or after a shell separator such as ; | && ( with an optional
+        # sudo/env prefix), so a word that appears as an argument or inside a
+        # string ("git init", "echo curl this", "init.py") is not misclassified.
+        # Entries with arguments ("rm -rf", "dd if=") match as prefixes anywhere.
+        cmd_start = r"(?:^|[\n;&|(`]|&&|\|\|)\s*(?:sudo\s+|env\s+\S+=\S+\s+)*"
+        fs_tools = {"mkfs", "fdisk", "mount", "umount"}  # these only appear dotted (mkfs.ext4) or bare
         for dangerous_cmd in dangerous_commands:
-            if dangerous_cmd in command:
+            if re.fullmatch(r"[a-z]+", dangerous_cmd):
+                tail = r"(?![\w-])" if dangerous_cmd in fs_tools else r"(?![\w.-])"
+                pattern = rf"{cmd_start}{re.escape(dangerous_cmd)}{tail}"
+            else:
+                pattern = rf"(?<![\w.-]){re.escape(dangerous_cmd)}"
+            if re.search(pattern, command):
                 return json.dumps({
                     "status": "error",
                     "error": f"Dangerous commands are forbidden: {dangerous_cmd}"
@@ -1065,8 +1194,9 @@ async def _execute_shell_command_internal(
         # Execute command with output-based security monitoring
         actual_working_dir = resolved_working_dir if working_dir else str(PROJECT_ROOT)
         
+        exec_command = sandbox_wrap(command, actual_working_dir) if sandbox_active() else command
         result = subprocess.run(
-            command,
+            exec_command,
             cwd=actual_working_dir,
             env=os.environ.copy(),
             capture_output=True,
@@ -1088,12 +1218,13 @@ async def _execute_shell_command_internal(
         ]
         
         output_to_check = result.stdout + result.stderr
-        for pattern in forbidden_patterns:
-            if pattern and pattern in output_to_check:
-                return json.dumps({
-                    "status": "error",
-                    "error": f"Command output contains content from forbidden directory: {pattern}"
-                })
+        if answer_protection_active():
+            for pattern in forbidden_patterns:
+                if pattern and pattern in output_to_check:
+                    return json.dumps({
+                        "status": "error",
+                        "error": f"Command output contains content from forbidden directory: {pattern}"
+                    })
         
         response = {
             "status": "warning" if result.stderr else "success",
@@ -1134,7 +1265,7 @@ async def _create_and_execute_script_internal(
             file_path = Path(CODE_STORAGE_DIR) / filename
         
         # Check if path is forbidden
-        error_reason = get_path_forbidden_reason(str(file_path))
+        error_reason = get_write_forbidden_reason(str(file_path))
         if error_reason:
             return json.dumps({
                 "status": "error",
@@ -1158,8 +1289,10 @@ async def _create_and_execute_script_internal(
             os.chmod(file_path, 0o755)
         
         # Execute the script
+        script_cmd = (sandbox_wrap(shlex.quote(str(file_path)), str(CODE_STORAGE_DIR))
+                      if sandbox_active() else str(file_path))
         result = subprocess.run(
-            str(file_path),
+            script_cmd,
             cwd=CODE_STORAGE_DIR,
             env=os.environ.copy(),
             capture_output=True,
@@ -1197,13 +1330,13 @@ async def _create_and_execute_script_internal(
 async def read_file(
     file_path: str
 ) -> str:
-    f"""
+    """
     Read the content of any text file (Python code, log files, output files, etc.). Use this to examine local package code files, output files from external programs, log files, or any text-based files to extract specific information
     
-    PATH HANDLING: Prefer absolute paths. If using relative paths, they are resolved from {PROJECT_ROOT}
+    PATH HANDLING: Prefer absolute paths. If using relative paths, they are resolved from the project root
     
     Args:
-        file_path: Path to the file to read (supports any text file format: .py, .log, .txt, .out, .xyz, etc.). Using absolute paths (preferred) or relative paths from {PROJECT_ROOT}
+        file_path: Path to the file to read (supports any text file format: .py, .log, .txt, .out, .xyz, etc.). Using absolute paths (preferred) or relative paths from the project root
     
     Returns:
         JSON string with file content and status
@@ -1255,8 +1388,8 @@ async def save_file(
     content: str,
     filename: str
 ) -> str:
-    f"""
-    Save a file to {SAVED_FILES_DIR} with the specified filename
+    """
+    Save a file to the saved-files directory with the specified filename
     
     Args:
         content: Content of the file
@@ -1272,14 +1405,14 @@ async def execute_shell_command(
     command: str,
     working_dir: Optional[str] = None
 ) -> str:
-    f"""
-    Execute a shell command and return the result. Default working directory is {PROJECT_ROOT}
+    """
+    Execute a shell command and return the result. Default working directory is the project root
     
-    PATH HANDLING: Prefer absolute paths for working_dir. If using relative paths for working_dir, they are resolved from {PROJECT_ROOT}
+    PATH HANDLING: Prefer absolute paths for working_dir. If using relative paths for working_dir, they are resolved from the project root
     
     Args:
         command: Shell command to execute
-        working_dir: Working directory for the command (absolute path or relative path from {PROJECT_ROOT}). Default is {PROJECT_ROOT}
+        working_dir: Working directory for the command (absolute path or relative path from the project root). Default is the project root
     
     Returns:
         JSON string with command execution results
@@ -1292,8 +1425,8 @@ async def create_and_execute_script(
     filename: Optional[str] = None,
     interpreter: Optional[str] = None
 ) -> str:
-    f"""
-    Create and execute a shell script. Scripts are created in {CODE_STORAGE_DIR}
+    """
+    Create and execute a shell script. Scripts are created in the code-storage directory
     
     Args:
         script_content: Content of the script
@@ -1312,8 +1445,8 @@ async def execute_code(
     code: str,
     filename: Optional[str] = None
 ) -> str:
-    f"""
-    Execute Python code in the configured environment. Code is saved to {CODE_STORAGE_DIR} and executed. Use this tool to run Python scripts and get their output.
+    """
+    Execute Python code in the configured environment. Code is saved to the code-storage directory and executed. Use this tool to run Python scripts and get their output.
     
     Args:
         code: Python code to execute

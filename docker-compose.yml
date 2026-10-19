@@ -27,6 +27,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     container_name: cascade_app
+    image: cascade-app:latest
     network_mode: host  # Use host network for localhost access to Neo4j
     user: "${UID:-1000}:${GID:-1000}"  # Run as current user to match permissions
     environment:
@@ -71,10 +72,112 @@ services:
       - CONVERSATIONS_DB_PATH=/app/data/conversations.db
     volumes:
       # Mount local directories for persistence across rebuilds
-      - ./conversational_system/conversations.db:/app/data/conversations.db
+      # (conversations.db is created inside data/ on first use)
+      - ./conversational_system/data:/app/data
       - ./conversational_system/saved_code:/app/saved_code
       - ./conversational_system/mlruns:/mlruns  # Same path as MLflow server for trace data
+      # To hand your own files to the agent, mount a host directory and refer
+      # to it by path in the chat (e.g. "analyze /app/user_data/structure.cif"):
+      # - ./user_data:/app/user_data:ro
     depends_on:
       mlflow:
         condition: service_healthy
     restart: unless-stopped
+
+  # Execution sandbox for benchmark evaluation (see
+  # deep_solver_benchmark/DEVELOPMENT.md, Section 6.8). Agent-generated code
+  # and shell commands run inside this container:
+  # the repository is visible at the same absolute path as on the host, EXCEPT
+  # benchmark_tasks_and_results, which is masked by an empty volume, so the
+  # answers and recorded results do not exist inside the sandbox. Figshare (the
+  # host serving the benchmark archives) is blackholed at the hosts level.
+  benchmark:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.benchmark
+    image: cascade-benchmark:latest
+    container_name: cascade_benchmark
+    # the entrypoint (root) installs the egress firewall and starts the
+    # filtering proxy; sandboxed code runs as SANDBOX_UID:SANDBOX_GID (docker
+    # exec), which should be the host user owning the checkout (id -u, id -g)
+    cap_add:
+      - NET_ADMIN
+    init: true
+    profiles: ["benchmark"]
+    environment:
+      - HOME=/app/.home
+      # checked by the entrypoint (compose cannot require it here: a required
+      # variable would be enforced for the application services too)
+      - REPO_ABS_PATH=${REPO_ABS_PATH:-}
+      - MP_API_KEY=${MP_API_KEY}
+      # where the MongoDB used by the pymatgen-db tasks is reachable
+      - MONGODB_FORWARD_HOST=${MONGODB_FORWARD_HOST:-host.docker.internal}
+      - MONGODB_FORWARD_PORT=${MONGODB_FORWARD_PORT:-27017}
+      # sandboxed code must use the filtering proxy for any external request
+      - HTTP_PROXY=http://127.0.0.1:18080
+      - HTTPS_PROXY=http://127.0.0.1:18080
+      - http_proxy=http://127.0.0.1:18080
+      - https_proxy=http://127.0.0.1:18080
+      - NO_PROXY=127.0.0.1,localhost
+      - no_proxy=127.0.0.1,localhost
+      # trust the sandbox proxy's CA on the intercepted hosts
+      - SSL_CERT_FILE=/etc/cascade-egress/ca-bundle.crt
+      - REQUESTS_CA_BUNDLE=/etc/cascade-egress/ca-bundle.crt
+      - CURL_CA_BUNDLE=/etc/cascade-egress/ca-bundle.crt
+      - GIT_SSL_CAINFO=/etc/cascade-egress/ca-bundle.crt
+      - NODE_EXTRA_CA_CERTS=/etc/cascade-egress/ca.crt
+    extra_hosts:
+      # benchmark archives live on figshare; the sandbox cannot reach it
+      - "figshare.com:127.0.0.1"
+      - "ndownloader.figshare.com:127.0.0.1"
+      - "api.figshare.com:127.0.0.1"
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # the repository is read-only; agent code writes only to the code dirs
+      - ${REPO_ABS_PATH:-.}:${REPO_ABS_PATH:-/workspace}:ro
+      - ${REPO_ABS_PATH:-.}/deep_solver_benchmark/temp_code:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/temp_code
+      - ${REPO_ABS_PATH:-.}/deep_solver_benchmark/saved_code:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/saved_code
+      # credentials stay outside the sandbox (the tasks get MP_API_KEY only)
+      - /dev/null:${REPO_ABS_PATH:-/workspace}/.env:ro
+      - benchmark_bank_mask:${REPO_ABS_PATH:-/workspace}/benchmark_tasks_and_results
+      # git history holds earlier versions of the repository's documentation
+      - benchmark_git_mask:${REPO_ABS_PATH:-/workspace}/.git
+      # MLflow traces of earlier runs contain their final answers, so they are
+      # masked as well: repetitions stay independent
+      - benchmark_mlruns_mask_a:${REPO_ABS_PATH:-/workspace}/conversational_system/mlruns
+      - benchmark_mlruns_mask_b:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/mlruns
+      # Claude Code baseline outputs (results carry reference answers)
+      - benchmark_cc_mask_a:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/baselines/claude_code/test_results
+      - benchmark_cc_mask_b:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/baselines/claude_code/agent_logs
+      - benchmark_cc_mask_c:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/baselines/claude_code/test_tracing
+      - benchmark_cc_mask_d:${REPO_ABS_PATH:-/workspace}/deep_solver_benchmark/baselines/claude_code/test_log
+      # the proxy CA is shared with the baseline containers (claude_code, codex)
+      - egress_ca:/etc/cascade-egress
+      # ORCA is license-restricted; mount your own installation to enable the
+      # ORCA benchmarks inside the sandbox:
+      # - /path/to/orca_6_1_0:/opt/orca:ro
+    networks:
+      - default
+      - egress
+    restart: unless-stopped
+
+networks:
+  # Internal network for the baseline containers (claude_code, codex): it has
+  # no route to the outside, so their only path to the internet is the
+  # filtering proxy on the benchmark container, which blocks the benchmark
+  # archive host and this project's repository.
+  egress:
+    name: cascade-egress
+    internal: true
+
+volumes:
+  benchmark_bank_mask:
+  benchmark_git_mask:
+  benchmark_mlruns_mask_a:
+  benchmark_mlruns_mask_b:
+  benchmark_cc_mask_a:
+  benchmark_cc_mask_b:
+  benchmark_cc_mask_c:
+  benchmark_cc_mask_d:
+  egress_ca:
+    name: cascade-egress-ca

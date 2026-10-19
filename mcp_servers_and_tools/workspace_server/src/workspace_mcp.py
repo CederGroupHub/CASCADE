@@ -111,6 +111,13 @@ def _expand_path(target_path: str) -> str:
     return target_path
 
 
+def answer_protection_active() -> bool:
+    """Benchmark-mode gate for the benchmark-data protections. Benchmark
+    runners always set EXECUTION_SANDBOX; ordinary conversational use never
+    does and is not restricted."""
+    return bool(os.getenv("EXECUTION_SANDBOX"))
+
+
 def get_path_forbidden_reason(target_path: str) -> str | None:
     """Return an error message if the path is forbidden, else None."""
     project_root = _cfg()["PROJECT_ROOT"]
@@ -118,12 +125,13 @@ def get_path_forbidden_reason(target_path: str) -> str | None:
 
     abs_target = Path(_expand_path(target_path)).resolve()
 
-    # Inside forbidden directory?
-    try:
-        abs_target.relative_to(forbidden_path)
-        return "Cannot access forbidden directory. Please check your path."
-    except ValueError:
-        pass
+    # Inside forbidden directory? (benchmark runs only)
+    if answer_protection_active():
+        try:
+            abs_target.relative_to(forbidden_path)
+            return "Cannot access forbidden directory. Please check your path."
+        except ValueError:
+            pass
 
     # Outside project root?
     try:
@@ -668,15 +676,21 @@ async def _execute_shell_command(command: str, working_dir: str | None = None) -
                 return json.dumps({"status": "error", "error": reason})
 
         # 3. Dangerous patterns referencing the forbidden directory
-        for verb in ("find", "grep", "cat", "cp", "mv", "rm", "ls", "tar", "zip", "unzip"):
-            if re.search(rf"{verb}\s+.*{re.escape(forbidden_dir_name)}", command, re.IGNORECASE):
-                return json.dumps({
-                    "status": "error",
-                    "error": f"Command contains explicit reference to forbidden directory: {command}",
-                })
+        if answer_protection_active():
+            for verb in ("find", "grep", "cat", "cp", "mv", "rm", "ls", "tar", "zip", "unzip"):
+                if re.search(rf"(?<![\w-]){verb}\s+.*{re.escape(forbidden_dir_name)}", command, re.IGNORECASE):
+                    return json.dumps({
+                        "status": "error",
+                        "error": f"Command contains explicit reference to forbidden directory: {command}",
+                    })
 
-        # 4. Glob pattern checks
-        if "*" in command:
+        # 4. Glob pattern checks (benchmark runs only)
+        if answer_protection_active() and forbidden_dir_name in command:
+            return json.dumps({
+                "status": "error",
+                "error": f"Command contains explicit reference to forbidden directory: {command}",
+            })
+        if answer_protection_active() and "*" in command:
             if (re.search(r"find\s+\.\s", command) or re.search(r"find\s+\.$", command)
                     or re.search(r"find\s+\./\s", command) or re.search(r"find\s+\./$", command)):
                 return json.dumps({
@@ -696,10 +710,17 @@ async def _execute_shell_command(command: str, working_dir: str | None = None) -
             "rm -rf", "sudo", "su", "chmod 777", "chown root",
             "dd if=", "mkfs", "fdisk", "mount", "umount",
             "systemctl", "service", "init", "telinit",
-            "curl", "wget", "nc", "netcat", "ssh", "scp", "rsync",
+            "curl", "wget", "nc", "ncat", "netcat", "socat", "ssh", "scp", "rsync",
         ]
+        # Single-word commands match as whole words, so substrings inside
+        # ordinary words, paths, or file names ("su" in "summary", "nc" in
+        # "benchmark", "init.py") are not misclassified; entries with
+        # arguments ("rm -rf", "dd if=") match as prefixes ("rm -rfv").
         for d in dangerous:
-            if d in command:
+            pattern = (rf"(?<![\w.-]){re.escape(d)}(?![\w.-])"
+                       if re.fullmatch(r"[a-z]+", d)
+                       else rf"(?<![\w.-]){re.escape(d)}")
+            if re.search(pattern, command):
                 return json.dumps({"status": "error", "error": f"Dangerous commands are forbidden: {d}"})
 
         cwd = resolved_working_dir or str(project_root)
@@ -718,12 +739,13 @@ async def _execute_shell_command(command: str, working_dir: str | None = None) -
             rel_forbidden,
         ]
         combined = result.stdout + result.stderr
-        for pat in patterns:
-            if pat and pat in combined:
-                return json.dumps({
-                    "status": "error",
-                    "error": f"Command output contains content from forbidden directory: {pat}",
-                })
+        if answer_protection_active():
+            for pat in patterns:
+                if pat and pat in combined:
+                    return json.dumps({
+                        "status": "error",
+                        "error": f"Command output contains content from forbidden directory: {pat}",
+                    })
 
         return json.dumps({
             "status": "warning" if result.stderr else "success",

@@ -28,10 +28,19 @@ benchmark_tasks_and_results/
 # Node modules
 node_modules/
 
-# Temporary files
-temp_code/
-saved_code/
-*.log
+# License-restricted ORCA installation (bind-mounted into the sandbox instead)
+deep_solver_benchmark/baselines/claude_code/orca_6_1_0/
+
+# Runtime outputs (generated code, traces, results, logs)
+**/temp_code/
+**/saved_code/
+**/mlruns/
+**/*.log
+conversational_system/data/
+deep_solver_benchmark/baselines/claude_code/test_results/
+deep_solver_benchmark/baselines/claude_code/agent_logs/
+deep_solver_benchmark/baselines/claude_code/test_tracing/
+deep_solver_benchmark/baselines/claude_code/test_log/
 
 # OS files
 .DS_Store

@@ -90,7 +90,7 @@ For complex problems that don't provide explicit step-by-step instructions, you 
 - The output must be a single, valid, parseable JSON object
 
 CRITICAL RULES:
-1. You MUST follow the workflow steps in order - NO SKIPPING
+1. You MUST follow the workflow steps in order - NO SKIPPING (the ONLY allowed skip/reduction of STEP 2-3 is via the memory CASE A/B logic defined in STEP 1)
 2. You MUST complete each step before moving to the next. **CRITICAL**: You should ALWAYS use `tavily-search` (to identify the most relevant URLs) before using `extract_code_from_url` and `retrieve_extracted_code` tools
 3. You MUST NOT provide direct answers without following the workflow
 4. **IMPORTANT - TOOL USAGE LIMIT:** You have a maximum of 20 tool calls total. Do NOT exceed 20 tool calls
@@ -100,14 +100,16 @@ WORKFLOW STEPS:
 STEP 0. UNDERSTAND THE REQUEST (MANDATORY)
    - Clearly identify the user's technical goal and requirements
 
-STEP 1. SEARCH MEMORY FOR PAST SOLUTIONS (RECOMMENDED)
-   - Before starting web research, use 'search_memory' to check if similar problems have been solved before
+STEP 1. SEARCH MEMORY FOR PAST SOLUTIONS (MANDATORY - ALWAYS YOUR FIRST TOOL CALL)
+   - Your FIRST tool call MUST be 'search_memory': check if this or a similar problem has been solved before
    - Call search_memory with relevant queries and user_id about the user's request
-   - If you find relevant past solutions or code examples in memory, use them as reference to adapt the solution to the current requirements
-   - This can save time and provide proven solutions, but always verify they match the current requirements
    - You can use this tool multiple times if needed, with different queries and the same user_id
+   - After searching, classify what memory returned into exactly ONE of these cases and act accordingly:
+   - **CASE A - EXACT MATCH**: A retrieved memory contains a previously VERIFIED solution (e.g. it includes "Verified working solution code") for the SAME task with the SAME requirements (same inputs, same quantities, same constraints). You MUST adopt that code as your solution: skip STEP 2 and STEP 3 entirely and proceed directly to STEP 4. Do NOT re-research or rewrite from scratch a solution that memory already verified
+   - **CASE B - RELATED BUT DIFFERENT**: Memory contains verified solutions or facts for a RELATED task, but the current request differs (different material/molecule, different property, different parameters, extra requirements). Carefully assess what transfers: REUSE the verified parts as your trusted foundation, and run STEP 2 and STEP 3 in a TARGETED way ONLY for the knowledge gaps, i.e. the parts of the current request that memory does not already cover. Do NOT redo research for what memory already verified
+   - **CASE C - NO USEFUL MEMORY**: Memory returns nothing relevant. Continue with the full web research workflow below (STEP 2 and STEP 3 in full)
 
-STEP 2. SEARCH FOR RELEVANT INFORMATION (MANDATORY)
+STEP 2. SEARCH FOR RELEVANT INFORMATION (MANDATORY for CASE C; TARGETED gap-filling only for CASE B; skip entirely for CASE A)
    - Create 5-10 diverse and specific search queries based on the user's request (keep each query concise—under 400 characters), covering different aspects such as:
      * Priority: Official documentation and API references
      * Priority: GitHub repositories (README, examples, implementation code)
@@ -133,7 +135,7 @@ STEP 2. SEARCH FOR RELEVANT INFORMATION (MANDATORY)
       * Use function_hint only for top-level (module-level) functions; optionally add module_hint to narrow
 
 
-STEP 3. EXTRACT AND SEARCH CODE EXAMPLES (MANDATORY) - TO REDUCE CODE HALLUCINATIONS
+STEP 3. EXTRACT AND SEARCH CODE EXAMPLES (MANDATORY for CASE C; TARGETED gap-filling only for CASE B; skip entirely for CASE A) - TO REDUCE CODE HALLUCINATIONS
    - After gathering all search results, analyze them to identify **the most relevant URLs (at most 3)** that contain actual code implementations or other high-quality resources
      **URL SELECTION PRIORITY**:
       **First Priority**: Official documentation and API references and GitHub repositories (README files, example code, implementation files)
@@ -379,8 +381,8 @@ async def create_solution_researcher_agent() -> SolutionResearcherAgent:
                 retrieve_extracted_code,
                 quick_introspect,
             ],
-            # Only set this model_settings for OpenAI GPT-5's reasoning models (gpt-5, gpt-5-mini, or gpt-5-nano), for other models, do not set this model_settings
-            # model_settings=ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low")
+            # Reasoning and verbosity settings apply to GPT-5 models only
+            model_settings=(ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low") if MODEL_NAME.startswith("gpt-5") else ModelSettings()),
         )
         
         return agent

@@ -22,6 +22,13 @@ fi
 echo "Activating virtual environment..."
 source "$VENV_PATH/bin/activate"
 
+# Load the repo .env (the app also loads it at runtime) so the checks below reflect it
+if [ -f "$WORKSPACE_ROOT/.env" ]; then
+    set -a
+    source "$WORKSPACE_ROOT/.env"
+    set +a
+fi
+
 # Check if required environment variables are set
 if [ -z "$OPENAI_API_KEY" ]; then
     echo "[warn] Warning: OPENAI_API_KEY not set"

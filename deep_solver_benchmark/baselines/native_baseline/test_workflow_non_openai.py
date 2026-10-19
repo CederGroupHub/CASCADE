@@ -6,21 +6,34 @@ Supports both single-query and batch question modes.
 
 import sys
 import os
+
 # Add the current directory to Python path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Add project root for absolute imports when invoked from benchmark
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Load environment variables from .env file (if exists)
+# Priority: .env file > shell environment (.bashrc) > code defaults
+from dotenv import load_dotenv
+load_dotenv(override=True)
+
+# Wall-clock limit per attempt (seconds); a timed-out attempt is recorded as "Timeout (<limit> s)"
+ATTEMPT_TIMEOUT = int(os.getenv("ATTEMPT_TIMEOUT_SECONDS") or "1800")
 
 # Enable MLflow autolog BEFORE importing any agent modules
 import mlflow
 mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5001"))
 mlflow.openai.autolog(disable=False, log_traces=True)  # Use basic parameters only
 mlflow.tracing.enable()
-EXPERIMENT_NAME = "test_workflow_native_baseline_non_openai_aug_23_Qwen3-Coder-30B-A3B-Instruct-FP8"
+EXPERIMENT_NAME = os.getenv("MLFLOW_EXPERIMENT_NAME", "native_baseline_benchmark")
 mlflow.set_experiment(EXPERIMENT_NAME)
 
 from utils.quiet_utils import setup_quiet_mode, silence_external_output, reapply_quiet_mode
 setup_quiet_mode()
+# The quiet-mode stderr filter drops traceback lines; report uncaught errors
+# (e.g. a failing agent import) on the real stderr instead
+import traceback
+sys.excepthook = lambda *exc: traceback.print_exception(*exc, file=sys.__stderr__)
 
 # Configure OpenAI Agents SDK tracing
 try:
@@ -39,11 +52,11 @@ from utils.mcp_server_manager import cleanup_mcp_servers, get_mcp_server_info
 import sys
 import os
 import asyncio
-import traceback
 import time
 import argparse
 import json
 from datetime import datetime
+import signal
 import subprocess
 from typing import List
 import threading
@@ -395,7 +408,32 @@ async def materials_agent_workflow(user_query: str) -> FinalResult:
         
         return final_result
 
-def record_failed_attempt(save_path, question_idx, question, rep, error_message, error_type="general", answer="N/A", tolerance="N/A"):
+def benchmark_label(path):
+    """Benchmark file recorded with each result: relative to the benchmark bank
+    (e.g. computation/simulation/ase.json), or the file name outside it."""
+    bank = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "benchmark_tasks_and_results", "questions_and_answers")
+    path = os.path.abspath(path)
+    return os.path.relpath(path, bank) if path.startswith(bank + os.sep) else os.path.basename(path)
+
+
+def run_attempt(cmd):
+    """Run one attempt in its own process group and stop everything it started
+    (e.g. tool subprocesses) once it ends or times out, so nothing writes into
+    the next attempt's workspace."""
+    proc = subprocess.Popen(cmd, cwd=os.getcwd(), close_fds=True,
+                            stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        return subprocess.CompletedProcess(cmd, proc.wait(timeout=ATTEMPT_TIMEOUT))
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
+
+def record_failed_attempt(save_path, question_idx, question, rep, error_message, error_type="general", answer="N/A", tolerance="N/A", started_at=None, benchmark="batch_mode"):
     """
     Record a failed attempt in the results file.
     
@@ -413,7 +451,12 @@ def record_failed_attempt(save_path, question_idx, question, rep, error_message,
         "timestamp": datetime.now().isoformat(),
         "answer": str(answer),
         "tolerance": str(tolerance),
-        "processed_output": "Workflow Failed"
+        "execution_time_seconds": float(ATTEMPT_TIMEOUT) if error_type == "timeout" else None,
+        # a timed-out attempt is scored as incorrect; other system errors are
+        # workflow failures (excluded from the success-rate denominator)
+        "processed_output": (f"Timeout ({ATTEMPT_TIMEOUT} s)" if error_type == "timeout"
+                             else "Workflow Failed"),
+        "benchmark": benchmark
     }
     
     # Handle both directory paths and .json file paths
@@ -426,11 +469,18 @@ def record_failed_attempt(save_path, question_idx, question, rep, error_message,
             all_results = json.load(f)
     else:
         all_results = []
+    if started_at and any(
+            r.get("question") == question and r.get("level_id") == question_idx
+            and r.get("repetition") == rep and r.get("timestamp", "") >= started_at
+            for r in all_results):
+        return  # the runner already recorded this attempt
     
     all_results.append(failed_data)
-    
-    with open(results_file, "w") as f:
+
+    tmp = results_file + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(all_results, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, results_file)
     
     print(f"Failed attempt recorded: Q{question_idx}_R{rep} -> {error_type}")
 
@@ -495,26 +545,25 @@ def force_cleanup_all_mcp_processes():
         _MCP_SERVER_PIDS.clear()
 
 def clean_temp_code_directory():
-    """
-    Clean all files in the temp_code directory to prevent conflicts between runs.
-    This removes all temporary files including external program outputs.
-    """
+    """Remove the files earlier attempts left in the code directories
+    (temp_code and saved_code, keeping .gitkeep), so attempts stay independent."""
     import shutil
-    temp_code_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp_code")
-    if os.path.exists(temp_code_dir):
-        try:
-            # Remove all contents of the directory
-            for filename in os.listdir(temp_code_dir):
-                file_path = os.path.join(temp_code_dir, filename)
-                if os.path.isfile(file_path):
-                    os.remove(file_path)
-                elif os.path.isdir(file_path):
-                    shutil.rmtree(file_path)
-            pass
-        except Exception as e:
-            pass
-    else:
-        os.makedirs(temp_code_dir, exist_ok=True)
+    base = os.path.dirname(os.path.abspath(__file__))
+    for name in ("temp_code", "saved_code"):
+        code_dir = os.path.join(base, name)
+        os.makedirs(code_dir, exist_ok=True)
+        for filename in os.listdir(code_dir):
+            if filename == ".gitkeep":
+                continue
+            path = os.path.join(code_dir, filename)
+            try:
+                if os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+            except OSError:
+                pass  # files owned by the sandbox user are removed inside the sandbox
+
 
 async def run_batch_questions(questions, results_file="results.json", repeat=3):
     """
@@ -546,21 +595,14 @@ async def run_batch_questions(questions, results_file="results.json", repeat=3):
                     "--query", question,
                     "--rep", str(rep),
                     "--experiment-name", EXPERIMENT_NAME,
-                    "--results-file", unique_save_dir,
+                    "--results-file", os.path.join(unique_save_dir, "results.json"),
                     "--expected-answer", "N/A",
                     "--tolerance", "N/A",
                     "--benchmark", "batch_mode"
                 ]
+                started_at = datetime.now().isoformat()
                 try:
-                    result = subprocess.run(
-                        cmd,
-                        capture_output=False,
-                        text=True,
-                        timeout=1800,
-                        cwd=os.getcwd(),
-                        close_fds=True,  # Close file descriptors in child process
-                        stdin=subprocess.DEVNULL 
-                    )
+                    result = run_attempt(cmd)
                     if result.returncode == 0:
                         print(f"Question {idx} repetition {rep} completed successfully")
                     else:
@@ -571,15 +613,15 @@ async def run_batch_questions(questions, results_file="results.json", repeat=3):
                         if result.stdout:
                             print(f"Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"Output: {result.stdout}")
                         # Record non-zero exit as a failed attempt  
-                        record_failed_attempt(unique_save_dir, idx, question, rep, f"Process exited with code {result.returncode}", "exit_code")
+                        record_failed_attempt(unique_save_dir, idx, question, rep, f"Process exited with code {result.returncode}", "exit_code", started_at=started_at)
                 except subprocess.TimeoutExpired:
-                    print(f"[timeout] Question {idx} repetition {rep} timed out after 30 minutes")
+                    print(f"[timeout] Question {idx} repetition {rep} timed out after {ATTEMPT_TIMEOUT} s")
                     # Record timeout as a failed attempt
-                    record_failed_attempt(unique_save_dir, idx, question, rep, "Timeout after 30 minutes", "timeout")
+                    record_failed_attempt(unique_save_dir, idx, question, rep, f"Timeout after {ATTEMPT_TIMEOUT} s", "timeout", started_at=started_at)
                 except Exception as e:
                     print(f"[error] Question {idx} repetition {rep} failed with error: {e}")
                     # Record general exception as a failed attempt
-                    record_failed_attempt(unique_save_dir, idx, question, rep, str(e), "exception")
+                    record_failed_attempt(unique_save_dir, idx, question, rep, str(e), "exception", started_at=started_at)
                 
                 # MCP servers are now managed by MCPServerManager and will be reused
                 # Only cleanup at the very end of all tests
@@ -637,7 +679,7 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
                 # Note: MCP servers are now managed by MCPServerManager and will be reused
                 time.sleep(1)
                 cmd = [
-                    sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "single_question_runner_non_openai.py"),
+                    sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "single_question_runner.py"),
                     "--question-idx", str(level),
                     "--query", query,
                     "--rep", str(rep),
@@ -647,16 +689,9 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
                     "--tolerance", str(tolerance),
                     "--benchmark", benchmark_name if benchmark_name else "unknown"
                 ]
+                started_at = datetime.now().isoformat()
                 try:
-                    result = subprocess.run(
-                        cmd,
-                        capture_output=False,
-                        text=True,
-                        timeout=1800,
-                        cwd=os.getcwd(),
-                        close_fds=True, # Close file descriptors in child process
-                        stdin=subprocess.DEVNULL  
-                    )
+                    result = run_attempt(cmd)
                     if result.returncode == 0:
                         print(f"Question {question_id} (Level {level}) repetition {rep} completed successfully")
                     else:
@@ -666,13 +701,13 @@ async def run_batch_questions_from_data(questions_data, results_file="results.js
                             print(f"[warn] Error: {result.stderr[:500]}..." if len(result.stderr) > 500 else f"[warn] Error: {result.stderr}")
                         if result.stdout:
                             print(f"Output: {result.stdout[:300]}..." if len(result.stdout) > 300 else f"Output: {result.stdout}")
-                        record_failed_attempt(results_file, int(level), query, rep, f"Process exited with code {result.returncode}", "exit_code", answer, tolerance)
+                        record_failed_attempt(results_file, int(level), query, rep, f"Process exited with code {result.returncode}", "exit_code", answer, tolerance, started_at=started_at, benchmark=benchmark_name or "unknown")
                 except subprocess.TimeoutExpired:
-                    print(f"[timeout] Question {question_id} (Level {level}) repetition {rep} timed out after 30 minutes")
-                    record_failed_attempt(results_file, int(level), query, rep, "Timeout after 30 minutes", "timeout", answer, tolerance)
+                    print(f"[timeout] Question {question_id} (Level {level}) repetition {rep} timed out after {ATTEMPT_TIMEOUT} s")
+                    record_failed_attempt(results_file, int(level), query, rep, f"Timeout after {ATTEMPT_TIMEOUT} s", "timeout", answer, tolerance, started_at=started_at, benchmark=benchmark_name or "unknown")
                 except Exception as e:
                     print(f"[error] Question {question_id} (Level {level}) repetition {rep} failed with error: {e}")
-                    record_failed_attempt(results_file, int(level), query, rep, str(e), "exception", answer, tolerance)
+                    record_failed_attempt(results_file, int(level), query, rep, str(e), "exception", answer, tolerance, started_at=started_at, benchmark=benchmark_name or "unknown")
                 # MCP servers are now managed by MCPServerManager and will be reused
                 time.sleep(0.5)
                 
@@ -700,9 +735,19 @@ def main():
     parser.add_argument("--benchmark", type=str, help="Path to benchmark JSON file to test")
 
     parser.add_argument("--repeat", type=int, default=1, help="Number of repetitions (default: 1)")
-    parser.add_argument('--results-file', type=str, help='Directory to save results (required for batch/benchmark mode)')
+    parser.add_argument('--results-file', type=str, help='Batch mode: directory for a timestamped results folder; benchmark mode: results JSON file')
     args = parser.parse_args()
-    
+
+    if args.batch or args.benchmark:
+        # fail once here rather than recording every attempt as Workflow Failed
+        from single_question_runner import ensure_execution_sandbox, ensure_tool_services
+        ensure_execution_sandbox()
+        ensure_tool_services()
+        import importlib
+        importlib.import_module("deep_solver_benchmark.deep_solver.adaptive_code_agent")
+        importlib.import_module("deep_solver_benchmark.deep_solver.adaptive_solution_researcher")
+        importlib.import_module("deep_solver_benchmark.deep_solver.output_processor_agent")
+
     if args.batch:
         if not args.results_file:
             print("[error] Error: --results-file is required for batch mode")
@@ -718,7 +763,7 @@ def main():
         if not questions_data:
             print("[error] No questions loaded from JSON file!")
             return
-        asyncio.run(run_batch_questions_from_data(questions_data, args.results_file, args.repeat, args.benchmark))
+        asyncio.run(run_batch_questions_from_data(questions_data, args.results_file, args.repeat, benchmark_label(args.benchmark)))
     else:
         asyncio.run(async_single_query_main())
 
@@ -809,7 +854,8 @@ if __name__ == "__main__":
         # MCP servers are now managed by MCPServerManager
     except Exception as e:
         print(f"\nTest failed: {e}")
-        # MCP servers are now managed by MCPServerManager
+        traceback.print_exc(file=sys.__stderr__)
+        sys.exit(1)
     finally:
         # MCP servers are now managed by MCPServerManager
         pass

@@ -4,7 +4,8 @@ Adaptive Code Execution Agent
 Dynamically sets output_type to enable both tool calling and structured output
 Compatible with vLLM and qwen3-coder
 """
-from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
+from agents import Agent
+from .model_factory import build_agent_model
 
 # Import existing CodeAgent
 from deep_solver_benchmark.deep_solver.code_agent import CodeAgent, CODE_AGENT_PROMPT, MODEL_NAME, client
@@ -50,7 +51,7 @@ async def create_adaptive_code_agent() -> AdaptiveCodeAgent:
         # agent = AdaptiveCodeAgent(
         #     name="AdaptiveCodeAgent",
         #     instructions=CODE_AGENT_PROMPT,
-        #     model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+        #     model=build_agent_model(MODEL_NAME, client),
         #     output_type=ExecutionReport
         # )
 
@@ -58,7 +59,7 @@ async def create_adaptive_code_agent() -> AdaptiveCodeAgent:
         agent = AdaptiveCodeAgent(
             name="AdaptiveCodeAgent",
             instructions=CODE_AGENT_PROMPT,
-            model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+            model=build_agent_model(MODEL_NAME, client),
             output_type=ExecutionReport,
             tools=[
                 check_installed_packages,

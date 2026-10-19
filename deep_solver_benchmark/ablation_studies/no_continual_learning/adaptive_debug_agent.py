@@ -4,7 +4,8 @@ Adaptive Debug Agent
 Dynamically sets output_type to enable both tool calling and structured output
 Compatible with vLLM and qwen3-coder
 """
-from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
+from agents import Agent
+from deep_solver_benchmark.deep_solver.model_factory import build_agent_model
 
 # Import existing DebugAgent
 from deep_solver_benchmark.deep_solver.debug_agent import DebugAgent, DEBUG_AGENT_PROMPT, MODEL_NAME, client
@@ -56,7 +57,7 @@ async def create_adaptive_debug_agent(agent_id: int = 1) -> AdaptiveDebugAgent:
         #     agent_id=agent_id,
         #     name=f"AdaptiveDebugAgent{agent_id}",
         #     instructions=DEBUG_AGENT_PROMPT,
-        #     model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+        #     model=build_agent_model(MODEL_NAME, client),
         #     output_type=DebugResult
         # )
 
@@ -64,7 +65,7 @@ async def create_adaptive_debug_agent(agent_id: int = 1) -> AdaptiveDebugAgent:
         agent = AdaptiveDebugAgent(
             name=f"AdaptiveDebugAgent{agent_id}",
             instructions=DEBUG_AGENT_PROMPT,
-            model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+            model=build_agent_model(MODEL_NAME, client),
             output_type=DebugResult,
             tools=[
                 check_installed_packages,

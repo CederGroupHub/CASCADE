@@ -109,6 +109,17 @@ Based on the best result selected in STEP 2:
 Your response must focus on selecting the best result and processing it comprehensively to meet the user requirements. Start immediately with CRITICAL SELECTION AND OUTPUT REQUIREMENTS
 """
 
+# Under the benchmark harness (DEEP_SOLVER_AGENT_PACKAGE points to this
+# package) the automated evaluator needs processed_output to contain only the
+# final answer in the requested format, so the benchmark output-processor
+# prompt replaces the conversational "explained answer" prompt.
+if os.getenv("DEEP_SOLVER_AGENT_PACKAGE", "").endswith("deep_solver_with_memory"):
+    from deep_solver_benchmark.deep_solver.output_processor_agent import (
+        OUTPUT_PROCESSOR_PROMPT as _BENCHMARK_OUTPUT_PROCESSOR_PROMPT,
+    )
+    OUTPUT_PROCESSOR_PROMPT = _BENCHMARK_OUTPUT_PROCESSOR_PROMPT
+
+
 class OutputProcessorAgent(Agent):
     """Output Processor Agent for selecting best debug result and final processing."""
     
@@ -128,8 +139,8 @@ async def create_output_processor_agent() -> OutputProcessorAgent:
                 instructions=OUTPUT_PROCESSOR_PROMPT,
                 model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
                 output_type=FinalResult,
-                # Only set this model_settings for OpenAI GPT-5's reasoning models (gpt-5, gpt-5-mini, or gpt-5-nano), for other models, do not set this model_settings
-                # model_settings=ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low")
+                # Reasoning and verbosity settings apply to GPT-5 models only
+                model_settings=(ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low") if MODEL_NAME.startswith("gpt-5") else ModelSettings()),
                 )
       
         return agent

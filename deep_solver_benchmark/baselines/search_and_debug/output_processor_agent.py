@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import os
 import logging
-from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
+from agents import Agent, ModelSettings
+from deep_solver_benchmark.deep_solver.model_factory import build_agent_model
 from openai.types.shared import Reasoning
 from openai import AsyncOpenAI
 import asyncio
@@ -130,10 +131,10 @@ async def create_output_processor_agent() -> OutputProcessorAgent:
         agent = OutputProcessorAgent(
                 name="OutputProcessorAgent",
                 instructions=OUTPUT_PROCESSOR_PROMPT,
-                model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+                model=build_agent_model(MODEL_NAME, client),
                 output_type=FinalResult,
-                # Only set this model_settings for OpenAI GPT-5's reasoning models (gpt-5, gpt-5-mini, or gpt-5-nano), for other models, do not set this model_settings
-                # model_settings=ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low")
+                # Reasoning and verbosity settings apply to GPT-5 models only
+                model_settings=(ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low") if MODEL_NAME.startswith("gpt-5") else ModelSettings()),
                 )
       
         return agent

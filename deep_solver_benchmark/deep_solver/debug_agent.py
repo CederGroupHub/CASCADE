@@ -3,7 +3,8 @@ from __future__ import annotations
 import os
 import sys
 import logging
-from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
+from agents import Agent, ModelSettings
+from .model_factory import build_agent_model
 from openai.types.shared import Reasoning
 from agents.mcp import MCPServerStdio
 from openai import AsyncOpenAI
@@ -264,7 +265,7 @@ If the problem mainly depends on external computational software which you use s
      - Repeat the search and extraction process until you have sufficient information to fix the error with the least hallucinations
 
 **Other Approaches**
-- Diagnostic: Write diagnostic code, execute it, use results to fix original code
+- Diagnostic Fix: Write diagnostic code, execute it, use results to fix original code
   * e.g. Check file existence, program installation, environment variables, command availability, etc.
 - Result Processing Fix: Modify code to produce processable results
   *If raw results cannot be processed to match the user's required output format, it may imply that the code is not correct so you need to fix the code first*
@@ -453,7 +454,7 @@ async def create_debug_agent(agent_id: int = 1) -> DebugAgent:
         #     agent_id=agent_id,
         #     name=f"DebugAgent{agent_id}",
         #     instructions=DEBUG_AGENT_PROMPT,
-        #     model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+        #     model=build_agent_model(MODEL_NAME, client),
         #     output_type=DebugResult,
         # )
 
@@ -461,7 +462,7 @@ async def create_debug_agent(agent_id: int = 1) -> DebugAgent:
         agent = Agent(
             name=f"DebugAgent{agent_id}",
             instructions=DEBUG_AGENT_PROMPT,
-            model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+            model=build_agent_model(MODEL_NAME, client),
             output_type=DebugResult,
             tools=[
                 check_installed_packages,
@@ -479,8 +480,8 @@ async def create_debug_agent(agent_id: int = 1) -> DebugAgent:
                 parse_local_package,
                 query_knowledge_graph,
             ],
-            # Only set this model_settings for OpenAI GPT-5's reasoning models (gpt-5, gpt-5-mini, or gpt-5-nano), for other models, do not set this model_settings
-            # model_settings=ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low")
+            # Reasoning and verbosity settings apply to GPT-5 models only
+            model_settings=(ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low") if MODEL_NAME.startswith("gpt-5") else ModelSettings()),
         )    
         
         return agent

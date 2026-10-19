@@ -4,7 +4,8 @@ Adaptive Solution Researcher
 Dynamically sets output_type to enable both tool calling and structured output
 Compatible with vLLM and non-OpenAI models
 """
-from agents import Agent, OpenAIChatCompletionsModel, ModelSettings
+from agents import Agent
+from deep_solver_benchmark.deep_solver.model_factory import build_agent_model
 from typing import Any
 
 # Import existing SolutionResearcher
@@ -46,7 +47,7 @@ async def create_adaptive_solution_researcher() -> AdaptiveSolutionResearcher:
         # agent = AdaptiveSolutionResearcher(
         #     name="AdaptiveSolutionResearcher",
         #     instructions=SOLUTION_RESEARCHER_PROMPT,
-        #     model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+        #     model=build_agent_model(MODEL_NAME, client),
         #     output_type=SolutionResponse
         # )
 
@@ -54,7 +55,7 @@ async def create_adaptive_solution_researcher() -> AdaptiveSolutionResearcher:
         agent = AdaptiveSolutionResearcher(
             name="AdaptiveSolutionResearcher",
             instructions=SOLUTION_RESEARCHER_PROMPT,
-            model=OpenAIChatCompletionsModel(model=MODEL_NAME, openai_client=client),
+            model=build_agent_model(MODEL_NAME, client),
             output_type=SolutionResponse,
             tools=[
                 tavily_search,

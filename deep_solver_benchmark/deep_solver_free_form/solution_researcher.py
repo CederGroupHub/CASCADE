@@ -331,8 +331,8 @@ async def create_solution_researcher_agent() -> SolutionResearcherAgent:
                 retrieve_extracted_code,
                 quick_introspect,
             ],
-            # Only set this model_settings for OpenAI GPT-5's reasoning models (gpt-5, gpt-5-mini, or gpt-5-nano), for other models, do not set this model_settings
-            # model_settings=ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low")
+            # Reasoning and verbosity settings apply to GPT-5 models only
+            model_settings=(ModelSettings(reasoning=Reasoning(effort="medium"), verbosity="low") if MODEL_NAME.startswith("gpt-5") else ModelSettings()),
         )
         
         return agent

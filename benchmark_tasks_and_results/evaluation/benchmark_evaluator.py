@@ -26,6 +26,23 @@ class UniversalBenchmarkEvaluator:
         else:
             self.results_data = []
 
+    @staticmethod
+    def scoring_tolerance(expected, tolerance):
+        """A zero tolerance on a text answer (string or list of strings) means 'exact_match'."""
+        is_text = isinstance(expected, str) or (
+            isinstance(expected, list) and all(isinstance(i, str) for i in expected))
+        if is_text and tolerance != "semantic_match" and tolerance in (0, 0.0):
+            return "exact_match"
+        return tolerance
+
+    @staticmethod
+    def is_scored_incorrect(processed_output) -> bool:
+        """Outputs that count as incorrect without comparison: empty, "Failed", or a
+        timed-out attempt ("Timeout (<limit> s)"). "Workflow Failed" is handled by
+        the callers (excluded from the denominator)."""
+        text = str(processed_output or "").strip()
+        return not text or text.lower() == "failed" or text.startswith("Timeout (")
+
     def fix_processed_output(self, s):
         """
         Attempt to automatically fix common bracket and comma issues in processed_output strings.
@@ -36,8 +53,10 @@ class UniversalBenchmarkEvaluator:
         """
         if not isinstance(s, str) or s.strip() == "Failed":
             return s
-        # Remove extra closing braces or parentheses at the end
-        s = re.sub(r'[\}\)]+$', '', s)
+        # Remove unmatched closing braces or parentheses at the end
+        closers = {'}': '{', ')': '('}
+        while s and s[-1] in closers and s.count(s[-1]) > s.count(closers[s[-1]]):
+            s = s[:-1]
         # Balance square brackets
         n_left = s.count('[')
         n_right = s.count(']')
@@ -137,7 +156,7 @@ class UniversalBenchmarkEvaluator:
         Returns (is_correct, difference_info)
         """
         
-        # Special case: for string lists with 'exact match' tolerance, use order/whitespace-insensitive comparison
+        # 'exact_match' (set in the bank, or implied by a zero tolerance on a text answer)
         if tolerance == "exact_match":
             if (
                 isinstance(expected, list) and isinstance(actual, list)
@@ -145,8 +164,8 @@ class UniversalBenchmarkEvaluator:
                 and all(isinstance(a, str) for a in actual)
             ):
                 # Special handling for two-element MP ID pairs with optional '-r2SCAN' or '-GGA+U' suffixes.
-                # Accepts both the legacy numeric format (mp-19006) and the alphabetical base-26 format
-                # (mp-aaaabcda) that Materials Project introduced on 2026-06-08.
+                # Accepts both the numeric (mp-19006) and the alphabetical base-26 (mp-aaaabcda)
+                # Materials Project ID formats.
                 def _mpid_letters_to_number(letters: str) -> int:
                     n = 0
                     for c in letters.lower():
@@ -340,16 +359,6 @@ class UniversalBenchmarkEvaluator:
         """
         Compare lists with detailed difference information.
         """
-        # Special case: for string lists with 'exact match' tolerance, use order/whitespace-insensitive comparison
-        if (
-            tolerance == "exact match"
-            and isinstance(expected, list) and isinstance(actual, list)
-            and all(isinstance(e, str) for e in expected)
-            and all(isinstance(a, str) for a in actual)
-        ):
-            is_correct = self._compare_string_lists_order_independent(actual, expected)
-            return is_correct, {"type": "string_list_exact_match", "is_correct": is_correct}
-
         if len(actual) != len(expected):
             return False, {"type": "list", "error": f"Length mismatch: actual={len(actual)}, expected={len(expected)}"}
 
@@ -459,11 +468,11 @@ class UniversalBenchmarkEvaluator:
             if execution_time is not None:
                 level_stats[level_key]['execution_times'].append(execution_time)
             
-            if processed_output and processed_output.lower() != 'failed':
+            if not self.is_scored_incorrect(processed_output):
                 try:
                     parsed_answer = self._parse_result(processed_output)
                     expected_parsed = self._parse_result(expected_answer)
-                    tolerance = self._parse_tolerance(tolerance_str)
+                    tolerance = self.scoring_tolerance(expected_parsed, self._parse_tolerance(tolerance_str))
                     
                     is_correct, diff_info = self.compare_answers(parsed_answer, expected_parsed, tolerance)
                     if is_correct:
@@ -507,7 +516,7 @@ class UniversalBenchmarkEvaluator:
         
         # Sort attempts by timestamp to ensure correct order for Pass@n calculation
         for key in question_groups:
-            question_groups[key].sort(key=lambda x: x.get('timestamp', ''))
+            question_groups[key].sort(key=lambda x: x.get('timestamp') or '')
         
         # Initialize counters
         if calculate_per_level:
@@ -544,25 +553,14 @@ class UniversalBenchmarkEvaluator:
                     continue
                 
                 # Check if this attempt is correct
-                if processed_output and processed_output.lower() != 'failed':
+                if not self.is_scored_incorrect(processed_output):
                     try:
                         expected_answer_str = attempt.get('answer', 'N/A')
                         tolerance_str = attempt.get('tolerance', '0')
                         
                         parsed_answer = self._parse_result(processed_output)
                         expected_parsed = self._parse_result(expected_answer_str)
-                        tolerance = self._parse_tolerance(tolerance_str)
-                        
-                        # Special case: if expected_answer is a string or list of strings and tolerance is 0, set to 'exact match'
-                        # But don't override if tolerance is already set to 'semantic_match'
-                        def is_str_or_list_of_str(x):
-                            if isinstance(x, str):
-                                return True
-                            if isinstance(x, list) and all(isinstance(i, str) for i in x):
-                                return True
-                            return False
-                        if is_str_or_list_of_str(expected_parsed) and (tolerance == 0 or tolerance == 0.0) and tolerance != "semantic_match":
-                            tolerance = "exact match"
+                        tolerance = self.scoring_tolerance(expected_parsed, self._parse_tolerance(tolerance_str))
                         
                         is_correct, _ = self.compare_answers(parsed_answer, expected_parsed, tolerance)
                         valid_attempts.append(is_correct)
@@ -792,18 +790,7 @@ class UniversalBenchmarkEvaluator:
             expected_answer_str = first_result.get('answer', 'N/A')
             expected_answer = self._parse_result(expected_answer_str)
             tolerance_str = first_result.get('tolerance', '0')
-            tolerance = self._parse_tolerance(tolerance_str)
-
-            # Special case: if expected_answer is a string or list of strings and tolerance is 0, set to 'exact match'
-            # But don't override if tolerance is already set to 'semantic_match'
-            def is_str_or_list_of_str(x):
-                if isinstance(x, str):
-                    return True
-                if isinstance(x, list) and all(isinstance(i, str) for i in x):
-                    return True
-                return False
-            if is_str_or_list_of_str(expected_answer) and (tolerance == 0 or tolerance == 0.0) and tolerance != "semantic_match":
-                tolerance = "exact match"
+            tolerance = self.scoring_tolerance(expected_answer, self._parse_tolerance(tolerance_str))
             
             extracted_answers = []
             correct_count = 0
@@ -841,7 +828,7 @@ class UniversalBenchmarkEvaluator:
                     evaluation_results['total_execution_time'] += execution_time
                 
                 # Parse the processed output
-                if processed_output and processed_output.lower() != 'failed':
+                if not self.is_scored_incorrect(processed_output):
                     try:
                         parsed_answer = self._parse_result(processed_output)
                         extracted_answers.append(parsed_answer)
@@ -862,8 +849,8 @@ class UniversalBenchmarkEvaluator:
                         print(f"  [error] PARSING ERROR: {str(e)}")
                 else:
                     extracted_answers.append(None)
-                    detailed_differences.append({"error": "Failed or empty output"})
-                    print(f"  [error] FAILED OR EMPTY OUTPUT")
+                    detailed_differences.append({"error": "Failed, timeout or empty output"})
+                    print("  [error] FAILED, TIMEOUT OR EMPTY OUTPUT")
                 
                 print()
             
@@ -1291,12 +1278,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate benchmark results from a directory or a single results file.")
     parser.add_argument('--results-dir', type=str, help="Path to results directory")
     parser.add_argument('--results-file', type=str, help="Path to a single results JSON file to evaluate")
+    parser.add_argument('--output-dir', type=str, default=None,
+                        help="Where to write the evaluation report (default: evaluation_and_accuracy/ next to this script)")
     args = parser.parse_args()
 
     # Always use benchmark subdirectories
     PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
-    BASE_RESULTS_DIR = os.path.join(PROJECT_ROOT, "test_results")
-    BASE_EVAL_DIR = os.path.join(PROJECT_ROOT, "evaluation_and_accuracy")
+    BASE_RESULTS_DIR = os.path.join(os.path.dirname(PROJECT_ROOT), "test_results")
+    BASE_EVAL_DIR = args.output_dir or os.path.join(PROJECT_ROOT, "evaluation_and_accuracy")
     os.makedirs(BASE_EVAL_DIR, exist_ok=True)
 
     if args.results_file:

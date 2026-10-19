@@ -9,9 +9,19 @@ import os
 import sys
 import argparse
 import subprocess
+import uuid
 import fcntl
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+
+try:  # read settings such as ATTEMPT_TIMEOUT_SECONDS from the repository .env
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=True)
+except ImportError:
+    pass
+
+# Wall-clock limit per attempt (seconds); a timed-out attempt is recorded as "Timeout (<limit> s)"
+ATTEMPT_TIMEOUT = int(os.getenv("ATTEMPT_TIMEOUT_SECONDS") or "1800")
 
 def load_questions_from_json(json_path):
     """
@@ -56,6 +66,41 @@ def load_questions_from_json(json_path):
         print(f"[error] Error loading questions from JSON: {e}")
         return []
 
+def append_failure_record(question_file, question_index, query_level, repetition, results_file,
+                          processed_output, execution_time):
+    """Append a record for an attempt that produced no result of its own: a timeout
+    (scored as incorrect) or a crashed container ("Workflow Failed")."""
+    try:
+        with open(question_file, 'r') as f:
+            question_entry = json.load(f)[question_index]
+        tolerance = question_entry.get('absolute_tolerance', 'N/A')
+        if isinstance(tolerance, dict):
+            tolerance = tolerance.get(query_level, 'N/A')
+        record = {
+            "level_id": int(query_level),
+            "question": question_entry['user_query'].get(query_level, 'Unknown question'),
+            "repetition": repetition,
+            "timestamp": datetime.now().isoformat(),
+            "execution_time_seconds": execution_time,
+            "processed_output": processed_output,
+            "answer": json.dumps(question_entry.get('answer', 'N/A')),
+            "tolerance": json.dumps(tolerance),
+            "benchmark": question_file.split("questions_and_answers/", 1)[-1]
+        }
+        with open(results_file + '.lock', 'w') as lock_f:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+            results = []
+            if os.path.exists(results_file):
+                with open(results_file, 'r') as f:
+                    results = json.load(f)
+            results.append(record)
+            with open(results_file, 'w') as f:
+                json.dump(results, f, indent=2, ensure_ascii=False)
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+    except Exception as e:
+        print(f"[warn] Warning: Failed to write result record: {e}")
+
+
 def run_single_question(question_file, question_index, query_level, model, repetition, results_file, detail_log_file=None, enable_tracing=False, trace_dir="test_tracing"):
     """
     Run a single question using run_isolated_test.sh
@@ -95,13 +140,17 @@ def run_single_question(question_file, question_index, query_level, model, repet
         trace_dir  # Parameter 9: trace directory
     ]
 
+    # The runner inside the container stops at ATTEMPT_TIMEOUT and records a
+    # Timeout itself; the outer limit only catches a container that hangs.
+    container_name = f"cascade_cc_{uuid.uuid4().hex[:12]}"
     try:
         result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
-            timeout=1800,  # 30 minutes
-            cwd=script_dir
+            timeout=ATTEMPT_TIMEOUT + 120,
+            cwd=script_dir,
+            env={**os.environ, "CC_CONTAINER_NAME": container_name},
         )
 
         # Capture full output (script output + agent output)
@@ -128,11 +177,16 @@ def run_single_question(question_file, question_index, query_level, model, repet
             except Exception as e:
                 print(f"[warn] Warning: Failed to write to detail log: {e}")
 
+        if result.returncode != 0:
+            # the container ended without writing a result
+            append_failure_record(question_file, question_index, query_level, repetition,
+                                  results_file, "Workflow Failed", None)
         print(f"Question {question_index} (Level {query_level}) Rep {repetition} completed")
         return True
 
     except subprocess.TimeoutExpired:
-        print(f"[timeout] Question {question_index} (Level {query_level}) Rep {repetition} timed out (30 min)")
+        subprocess.run(["docker", "rm", "-f", container_name], capture_output=True)
+        print(f"[timeout] Question {question_index} (Level {query_level}) Rep {repetition} timed out ({ATTEMPT_TIMEOUT} s)")
 
         # Log timeout to detail log
         if detail_log_file:
@@ -144,60 +198,14 @@ def run_single_question(question_file, question_index, query_level, model, repet
                         log_f.write(f"Question Index: {question_index} | Level: {query_level} | Repetition: {repetition}\n")
                         log_f.write(f"Timestamp: {datetime.now().isoformat()}\n")
                         log_f.write(f"{'='*80}\n")
-                        log_f.write(f"ERROR: Timeout (30 minutes exceeded)\n")
+                        log_f.write(f"ERROR: Timeout ({ATTEMPT_TIMEOUT} s exceeded)\n")
                         log_f.write(f"{'='*80}\n\n")
                     fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
             except:
                 pass
 
-        # Create a timeout result record and append to results file
-        try:
-            # Load question to get details
-            with open(question_file, 'r') as f:
-                benchmark_data = json.load(f)
-                question_entry = benchmark_data[question_index]
-                question_text = question_entry['user_query'].get(query_level, 'Unknown question')
-                answer = question_entry.get('answer', 'N/A')
-                tolerance = question_entry.get('absolute_tolerance', 'N/A')
-
-                # Get the specific tolerance for this level
-                if isinstance(tolerance, dict):
-                    tolerance = tolerance.get(query_level, 'N/A')
-
-            timeout_result = {
-                "level_id": int(query_level),
-                "question": question_text,
-                "repetition": repetition,
-                "timestamp": datetime.now().isoformat(),
-                "execution_time_seconds": 1800.0,  # 30 minutes
-                "processed_output": "Workflow Failed",
-                "answer": json.dumps(answer),
-                "tolerance": json.dumps(tolerance),
-                "benchmark": question_file
-            }
-
-            # Append to results file with file lock
-            lock_file = results_file + '.lock'
-            with open(lock_file, 'w') as lock_f:
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-
-                # Read existing results
-                if os.path.exists(results_file):
-                    with open(results_file, 'r') as f:
-                        results = json.load(f)
-                else:
-                    results = []
-
-                # Append new result
-                results.append(timeout_result)
-
-                # Write back
-                with open(results_file, 'w') as f:
-                    json.dump(results, f, indent=2, ensure_ascii=False)
-
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
-        except Exception as e:
-            print(f"[warn] Warning: Failed to create timeout result record: {e}")
+        append_failure_record(question_file, question_index, query_level, repetition, results_file,
+                              f"Timeout ({ATTEMPT_TIMEOUT} s)", float(ATTEMPT_TIMEOUT))
 
         return True
     except Exception as e:
@@ -219,54 +227,8 @@ def run_single_question(question_file, question_index, query_level, model, repet
             except:
                 pass
 
-        # Create an error result record and append to results file
-        try:
-            # Load question to get details
-            with open(question_file, 'r') as f:
-                benchmark_data = json.load(f)
-                question_entry = benchmark_data[question_index]
-                question_text = question_entry['user_query'].get(query_level, 'Unknown question')
-                answer = question_entry.get('answer', 'N/A')
-                tolerance = question_entry.get('absolute_tolerance', 'N/A')
-
-                # Get the specific tolerance for this level
-                if isinstance(tolerance, dict):
-                    tolerance = tolerance.get(query_level, 'N/A')
-
-            error_result = {
-                "level_id": int(query_level),
-                "question": question_text,
-                "repetition": repetition,
-                "timestamp": datetime.now().isoformat(),
-                "execution_time_seconds": 0.0,
-                "processed_output": "Workflow Failed",
-                "answer": json.dumps(answer),
-                "tolerance": json.dumps(tolerance),
-                "benchmark": question_file
-            }
-
-            # Append to results file with file lock
-            lock_file = results_file + '.lock'
-            with open(lock_file, 'w') as lock_f:
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-
-                # Read existing results
-                if os.path.exists(results_file):
-                    with open(results_file, 'r') as f:
-                        results = json.load(f)
-                else:
-                    results = []
-
-                # Append new result
-                results.append(error_result)
-
-                # Write back
-                with open(results_file, 'w') as f:
-                    json.dump(results, f, indent=2, ensure_ascii=False)
-
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
-        except Exception as write_err:
-            print(f"[warn] Warning: Failed to create error result record: {write_err}")
+        append_failure_record(question_file, question_index, query_level, repetition, results_file,
+                              "Workflow Failed", None)
 
         return True
 
@@ -290,15 +252,28 @@ def main():
                         help="Directory to save trace files (default: test_tracing/trace_<timestamp>)")
 
     args = parser.parse_args()
+    # run_isolated_test.sh runs from this directory: pass absolute paths
+    args.benchmark = os.path.abspath(args.benchmark)
+    args.results_file = os.path.abspath(args.results_file)
+    if args.detail_log_dir:
+        args.detail_log_dir = os.path.abspath(args.detail_log_dir)
+
+    # every attempt reaches the internet through the benchmark sandbox's proxy
+    probe = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", "cascade_benchmark"],
+                           capture_output=True, text=True)
+    if probe.stdout.strip() != "true":
+        sys.exit("Error: the benchmark sandbox container (cascade_benchmark) is not running. "
+                 "Start it first: docker compose --profile benchmark up -d benchmark")
 
     # Determine trace directory
     if args.enable_tracing:
         if args.trace_dir:
-            trace_dir = args.trace_dir
+            trace_dir = os.path.abspath(args.trace_dir)
         else:
             # Create timestamp-based trace directory matching results
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            trace_dir = f"test_tracing/trace_{timestamp}"
+            trace_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "test_tracing", f"trace_{timestamp}")
         os.makedirs(trace_dir, exist_ok=True)
     else:
         trace_dir = "test_tracing"  # Will not be used if tracing is disabled
@@ -322,11 +297,12 @@ def main():
         detail_log_file = os.path.join(args.detail_log_dir, f"{benchmark_name}_detail.log")
     else:
         # Default: same directory as results file
-        detail_log_file = args.results_file.replace('.json', '_detail.log')
+        detail_log_file = os.path.splitext(args.results_file)[0] + '_detail.log'
 
     print(f"Detailed log: {detail_log_file}\n")
 
     # Initialize detail log file with header
+    os.makedirs(os.path.dirname(detail_log_file) or '.', exist_ok=True)
     with open(detail_log_file, 'w', encoding='utf-8') as f:
         f.write(f"{'='*80}\n")
         f.write(f"Claude Code Detailed Log - {os.path.basename(args.benchmark)}\n")

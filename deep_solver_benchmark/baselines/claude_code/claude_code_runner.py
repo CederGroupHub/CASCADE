@@ -9,11 +9,13 @@ This script runs Claude Code agent in complete isolation to answer benchmark que
 
 import asyncio
 import json
-import sys
 import os
+import re
 from datetime import datetime
 from pathlib import Path
-import re
+
+# Wall-clock limit per attempt (seconds)
+ATTEMPT_TIMEOUT = int(os.getenv("ATTEMPT_TIMEOUT_SECONDS") or "1800")
 
 async def run_claude_code_agent(base_query: str, output_type: str, unit: str, query_level: str, model: str, enable_tracing: bool = False):
     """
@@ -77,7 +79,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
     trace_data = None
 
     try:
-        # Use ClaudeSDKClient for better connection management (similar to SciLeoAgent)
+        # ClaudeSDKClient manages the agent session
         messages = []
 
         async def run_with_client():
@@ -96,8 +98,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
                                 # Can add debug logging here if needed
                                 pass
 
-        # Wrap in timeout (30 minutes = 1800 seconds)
-        await asyncio.wait_for(run_with_client(), timeout=1800)
+        await asyncio.wait_for(run_with_client(), timeout=ATTEMPT_TIMEOUT)
 
         # Build detailed trace log if tracing is enabled
         if enable_tracing:
@@ -168,7 +169,12 @@ At the end, output a single JSON object with these exact fields (do NOT output s
 
         # Extract processed_output from ResultMessage
         # ResultMessage has a 'result' field which is a string containing the agent's final output
-        if result_message and hasattr(result_message, 'result'):
+        if (result_message is not None and getattr(result_message, "is_error", False)
+                and str(getattr(result_message, "result", "")).startswith("API Error")):
+            # the model API failed, so the agent produced no answer (a workflow failure)
+            full_output = str(result_message.result)
+            processed_output = "Workflow Failed"
+        elif result_message and hasattr(result_message, 'result'):
             full_output = result_message.result
 
             # Extract JSON from markdown code blocks (```json ... ```)
@@ -194,12 +200,12 @@ At the end, output a single JSON object with these exact fields (do NOT output s
             processed_output = json.dumps(processed_output, ensure_ascii=False)
 
     except asyncio.TimeoutError:
-        # Timeout (30 minutes exceeded)
-        processed_output = "Workflow Failed"
-        full_output = "Error: Workflow timeout (30 minutes exceeded)"
+        # a timed-out attempt is scored as incorrect
+        processed_output = f"Timeout ({ATTEMPT_TIMEOUT} s)"
+        full_output = f"Error: Workflow timeout ({ATTEMPT_TIMEOUT} s exceeded)"
         if enable_tracing and trace_data:
             trace_data += f"\n\n{'='*80}\n[warn] TIMEOUT ERROR\n{'='*80}\n"
-            trace_data += "Workflow timeout (30 minutes exceeded)\n"
+            trace_data += f"Workflow timeout ({ATTEMPT_TIMEOUT} s exceeded)\n"
 
     except Exception as e:
         # System error
@@ -222,7 +228,7 @@ At the end, output a single JSON object with these exact fields (do NOT output s
         trace_data += f"Processed Output: {processed_output}\n"
         trace_data += f"{'='*80}\n"
 
-    # Build result dictionary (matching your benchmark format)
+    # Result record in the benchmark results format
     result = {
         "level_id": int(query_level),
         "question": base_query,

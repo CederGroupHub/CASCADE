@@ -105,8 +105,16 @@ QUESTION_JSON=$(echo "$QUESTION_JSON" | grep -v "ANSWER_FOR_COMPARISON:" | grep 
 echo "Question extracted (answer hidden from agent)"
 echo ""
 
-# Build Docker image name
-IMAGE_NAME="claude_code-claude-code-baseline"
+# Docker image (CLAUDE_CODE_IMAGE selects another build, e.g. the python-only tag)
+IMAGE_NAME="${CLAUDE_CODE_IMAGE:-claude_code-claude-code-baseline}"
+
+# The benchmark sandbox container is the egress gateway for this baseline.
+if ! docker inspect -f '{{.State.Running}}' cascade_benchmark 2>/dev/null | grep -q true; then
+    echo "Error: the benchmark sandbox container (egress gateway) is not running."
+    echo "Start it first from the repository root:"
+    echo "  docker compose --profile benchmark up -d benchmark"
+    exit 1
+fi
 
 echo "Running agent in completely isolated container..."
 echo "(Agent only works in tmpfs)"
@@ -123,7 +131,6 @@ OUTPUT_TYPE_B64=$(echo -n "$OUTPUT_TYPE" | base64 -w 0)
 UNIT_B64=$(echo -n "$UNIT" | base64 -w 0)
 
 # Build Docker run command arguments
-DOCKER_ARGS="--query"
 if [ "$ENABLE_TRACING" = "true" ]; then
     DOCKER_CMD_ARGS="[\"--query\", base64.b64decode(os.environ[\"QUESTION_QUERY_B64\"]).decode(), \"--output-type\", base64.b64decode(os.environ[\"QUESTION_OUTPUT_TYPE_B64\"]).decode(), \"--unit\", base64.b64decode(os.environ[\"QUESTION_UNIT_B64\"]).decode(), \"--query-level\", \"$QUERY_LEVEL\", \"--model\", \"$MODEL\", \"--enable-tracing\"]"
 else
@@ -131,13 +138,33 @@ else
 fi
 
 # Run in Docker with complete isolation - NO FILE MOUNTS!
-# Pass encoded data via environment variables
-# Using --network=host to allow access to host's MongoDB (for pymatgen-db benchmarks)
-OUTPUT=$(sg docker -c "docker run --rm \
-    --network=host \
+# Pass encoded data via environment variables.
+# The container runs on the internal cascade-egress network: its only route to
+# the internet is the filtering proxy on the benchmark sandbox container
+# (start it first: docker compose --profile benchmark up -d benchmark), which
+# blocks the benchmark archive host and this project's repository.
+# localhost:27017 is forwarded through the gateway to the host MongoDB.
+# Credentials are passed by name, so their values never appear on the command line
+export MP_API_KEY ANTHROPIC_API_KEY
+OUTPUT=$(docker run --rm --name "${CC_CONTAINER_NAME:-cascade_cc_$$}" \
+    --network cascade-egress \
     --tmpfs /tmp:size=2G,exec \
-    -e MP_API_KEY=$MP_API_KEY \
-    -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY \
+    -e EGRESS_GATEWAY=cascade_benchmark \
+    -e ATTEMPT_TIMEOUT_SECONDS="${ATTEMPT_TIMEOUT_SECONDS:-1800}" \
+    -e HTTP_PROXY=http://cascade_benchmark:18080 \
+    -e HTTPS_PROXY=http://cascade_benchmark:18080 \
+    -e http_proxy=http://cascade_benchmark:18080 \
+    -e https_proxy=http://cascade_benchmark:18080 \
+    -e NO_PROXY=127.0.0.1,localhost \
+    -e no_proxy=127.0.0.1,localhost \
+    -e SSL_CERT_FILE=/etc/cascade-egress/ca-bundle.crt \
+    -e REQUESTS_CA_BUNDLE=/etc/cascade-egress/ca-bundle.crt \
+    -e CURL_CA_BUNDLE=/etc/cascade-egress/ca-bundle.crt \
+    -e GIT_SSL_CAINFO=/etc/cascade-egress/ca-bundle.crt \
+    -e NODE_EXTRA_CA_CERTS=/etc/cascade-egress/ca.crt \
+    -v cascade-egress-ca:/etc/cascade-egress:ro \
+    -e MP_API_KEY \
+    -e ANTHROPIC_API_KEY \
     -e QUESTION_QUERY_B64=$QUERY_B64 \
     -e QUESTION_OUTPUT_TYPE_B64=$OUTPUT_TYPE_B64 \
     -e QUESTION_UNIT_B64=$UNIT_B64 \
@@ -146,8 +173,8 @@ OUTPUT=$(sg docker -c "docker run --rm \
     --memory=8g \
     --cpus=4 \
     $IMAGE_NAME \
-    python -c 'import base64, sys, os; args = $DOCKER_CMD_ARGS; sys.argv = [\"claude_code_runner.py\"] + args; exec(open(\"/usr/local/bin/claude_code_runner.py\").read())' \
-    2>&1")
+    python -c "import base64, sys, os; args = $DOCKER_CMD_ARGS; sys.argv = ['claude_code_runner.py'] + args; exec(open('/usr/local/bin/claude_code_runner.py').read())" \
+    2>&1)
 
 echo ""
 echo "=========================================="
@@ -228,45 +255,42 @@ fi
 # Build final result
 # Format: {level_id, question, repetition, timestamp, execution_time_seconds, answer, tolerance, processed_output, benchmark}
 # Note: answer and tolerance need to be stored as strings for compatibility with benchmark_evaluator
-FINAL_RESULT=$(echo "$RESULT_JSON" | python3 -c "
-import json, sys
+FINAL_RESULT=$(echo "$RESULT_JSON" | ANSWER="$ANSWER" TOLERANCE="$TOLERANCE" QUERY_LEVEL="$QUERY_LEVEL" \
+    REPETITION="$REPETITION" QUESTION_FILE="$QUESTION_FILE" python3 -c "
+import json, os, sys
 result = json.load(sys.stdin)
+answer = json.loads(os.environ['ANSWER'])
+tolerance = json.loads(os.environ['TOLERANCE'])
 
-# Parse answer and tolerance
-answer = $ANSWER
-tolerance = $TOLERANCE
-
-# Extract tolerance for the specific query level
-# If tolerance is a dict with level keys, extract the value for current level
-if isinstance(tolerance, dict) and '$QUERY_LEVEL' in tolerance:
-    tolerance = tolerance['$QUERY_LEVEL']
+# A per-level tolerance dict: keep the value for this query level
+level = os.environ['QUERY_LEVEL']
+if isinstance(tolerance, dict):
+    tolerance = tolerance.get(level, 'N/A')
 
 # Store answer and tolerance as JSON strings for evaluator compatibility
 result['answer'] = json.dumps(answer)
 result['tolerance'] = json.dumps(tolerance)
-result['repetition'] = $REPETITION
-result['benchmark'] = '$QUESTION_FILE'
+result['repetition'] = int(os.environ['REPETITION'])
+result['benchmark'] = os.environ['QUESTION_FILE'].split('questions_and_answers/', 1)[-1]
 print(json.dumps(result, indent=2))
 ")
+[ -n "$FINAL_RESULT" ] || { echo "[error] Failed to build the result record"; exit 1; }
 
-# Append to results file
-if [ -f "$RESULTS_FILE" ]; then
-    # File exists, append to array
-    python3 << EOF
-import json
+# Append to results file (locked: parallel runs share it)
+FINAL_RESULT="$FINAL_RESULT" python3 - "$RESULTS_FILE" << 'EOF' || { echo "[error] Failed to write $RESULTS_FILE"; exit 1; }
+import fcntl, json, os, sys
 
-with open('$RESULTS_FILE') as f:
-    results = json.load(f)
-
-results.append($FINAL_RESULT)
-
-with open('$RESULTS_FILE', 'w') as f:
-    json.dump(results, f, indent=2, ensure_ascii=False)
+results_file = sys.argv[1]
+with open(results_file + '.lock', 'w') as lock_f:
+    fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+    results = []
+    if os.path.exists(results_file):
+        with open(results_file) as f:
+            results = json.load(f)
+    results.append(json.loads(os.environ['FINAL_RESULT']))
+    with open(results_file, 'w') as f:
+        json.dump(results, f, indent=2, ensure_ascii=False)
 EOF
-else
-    # Create new file
-    echo "[$FINAL_RESULT]" > "$RESULTS_FILE"
-fi
 
 echo "=========================================="
 echo "Test completed!"

@@ -40,7 +40,7 @@ BENCHMARKS=(
   "questions_and_answers/computation/simulation/xtb.json"
   "questions_and_answers/computation/simulation/ase.json"
   "questions_and_answers/computation/simulation/md.json"
-  "questions_and_answers/computation/simulation/orca.json"
+  "questions_and_answers/computation/simulation/orca.json"   # requires ORCA; remove this line if ORCA is not installed
   "questions_and_answers/computation/specialized_models_and_toolkits/mlip.json"
 
   # # Data Analysis Benchmarks

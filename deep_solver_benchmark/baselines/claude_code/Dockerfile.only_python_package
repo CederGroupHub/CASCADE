@@ -32,11 +32,11 @@ RUN pip install uv
 COPY requirements.txt /tmp/requirements.txt
 RUN uv pip install --system -r /tmp/requirements.txt
 
-# Install Claude Agent SDK
-RUN uv pip install --system claude-agent-sdk
+# Install Claude Agent SDK (pinned to the evaluated version)
+RUN uv pip install --system claude-agent-sdk==0.1.4
 
-# Install Claude Code CLI globally
-RUN npm install -g @anthropic-ai/claude-code
+# Install Claude Code CLI globally (pinned to the evaluated version)
+RUN npm install -g @anthropic-ai/claude-code@2.0.19
 
 # Copy runner script to system path (not visible in agent workspace)
 # This ensures agent cannot see or modify the runner script
@@ -50,6 +50,13 @@ RUN useradd -m -u 1000 claude_user
 ENV MP_API_KEY=""
 ENV ANTHROPIC_API_KEY=""
 ENV PATH="/usr/local/lib/node_modules/.bin:${PATH}"
+
+# Entrypoint: on the internal cascade-egress network, forward localhost:27017
+# to the host MongoDB through the egress gateway (see baseline_entrypoint.sh)
+COPY port_forward.py /usr/local/bin/port_forward.py
+COPY baseline_entrypoint.sh /usr/local/bin/baseline_entrypoint.sh
+RUN chmod +x /usr/local/bin/baseline_entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/baseline_entrypoint.sh"]
 
 USER claude_user
 

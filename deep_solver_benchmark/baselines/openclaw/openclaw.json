@@ -1,0 +1,89 @@
+// OpenClaw baseline configuration (JSON5).
+// Use via: OPENCLAW_CONFIG_PATH=<resolved copy> openclaw agent --local ...
+// run_openclaw_benchmark.sh substitutes __BASELINE_DIR__ with this directory's
+// absolute path and writes openclaw.resolved.json before launching.
+//
+// Design: GPT-5 on the plain OpenClaw embedded runtime with the CASCADE MCP
+// tool set and OpenClaw's built-in tools denied, no bundled skills, no persona
+// overlay, no memory flush: the framework contributes its agent loop while the
+// tool surface is CASCADE's DeepSolver tool set.
+{
+  agents: {
+    defaults: {
+      workspace: "__BASELINE_DIR__/workspace",
+      model: { primary: "openai/gpt-5" },
+      models: {
+        // Force the OpenClaw embedded runtime so AGENTS.md + MCP tools drive the
+        // turn; the default Codex app-server harness owns its own prompt/tooling.
+        "openai/gpt-5": { agentRuntime: { id: "openclaw" } },
+      },
+      // Keep AGENTS.md as the only prompt surface: no SOUL/IDENTITY/USER scaffolding.
+      skipBootstrap: true,
+      promptOverlays: {
+        gpt5: { personality: "off" },
+      },
+      compaction: {
+        memoryFlush: { enabled: false },
+      },
+      timeoutSeconds: 1800, // match the DeepSolver per-question limit
+    },
+  },
+  skills: {
+    // Empty [] is treated as "unset" (allow all) by normalizeAllowlist, so use
+    // a non-matching sentinel to exclude every bundled skill from the prompt.
+    allowBundled: ["__none__"],
+  },
+  models: {
+    mode: "merge",
+    providers: {
+      openai: {
+        // Pin gpt-5 explicitly so the comparison uses GPT-5 itself even when the
+        // bundled model catalog has moved on to newer references.
+        models: [
+          {
+            id: "gpt-5",
+            name: "GPT-5",
+            reasoning: true,
+            input: ["text", "image"],
+            cost: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0 },
+            contextWindow: 400000,
+            maxTokens: 128000,
+          },
+        ],
+      },
+    },
+  },
+  mcp: {
+    servers: {
+      cascade: {
+        command: "__BASELINE_DIR__/cascade_tools_mcp.sh",
+      },
+    },
+  },
+  tools: {
+    // Deny every built-in tool. group:openclaw only covers tools flagged
+    // includeInOpenClawGroup; read/write/edit/apply_patch live in group:fs,
+    // exec/process in group:runtime, and pdf is a plugin tool denied by name.
+    // MCP tools (cascade__*) are bundle-mcp-owned and survive these denies.
+    profile: "full",
+    deny: [
+      "group:openclaw",
+      "group:fs",
+      "group:runtime",
+      "group:web",
+      "group:memory",
+      "group:sessions",
+      "group:ui",
+      "group:messaging",
+      "group:automation",
+      "group:nodes",
+      "group:agents",
+      "group:media",
+      "pdf",
+      "dir_fetch",
+      "dir_list",
+      "file_fetch",
+      "file_write",
+    ],
+  },
+}

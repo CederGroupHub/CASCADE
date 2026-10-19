@@ -1,6 +1,9 @@
 # CASCADE Requirements
 # Python 3.12+ required
-# For uv users: uv pip install -r requirements.txt
+# For uv users: uv pip install --override requirements-overrides.txt -r requirements.txt
+#
+# This file lists the direct dependencies. For a fully pinned environment
+# including every transitive dependency, use requirements-lock.txt instead.
 
 # ============== CORE DEPENDENCIES ==============
 
@@ -13,57 +16,57 @@ tokenizers==0.22.0
 tiktoken==0.11.0
 
 # --- Materials Science/Chemistry Core ---
-pymatgen==2025.6.14
-pymatgen-db==2023.7.18 
-ase==3.26.0
-matminer==0.9.3
-mp-api==0.45.4
-mpcontribs-client==5.10.3
-rdkit==2025.3.5
-chgnet @ git+https://github.com/CederGroupHub/chgnet 
-mace-torch==0.3.14
+pymatgen==2026.9.24
+pymatgen-db==2023.7.18
+ase==3.29.0
+matminer==0.10.1
+mp-api==0.46.5
+mpcontribs-client==5.10.5
+rdkit==2026.9.1
+chgnet==0.4.2
+mace-torch==0.3.16
 openbabel-wheel==3.1.1.22
-robocrys @ git+https://github.com/hackingmaterials/robocrystallographer.git@4ee318f995ca249a29a89241f098014102d855ae
-mlip==0.1.3
-smact==3.2.0
-emmet-core==0.84.9
-spglib==2.6.0
+robocrys==0.2.13
+mlip==0.1.4
+smact==4.0.2
+emmet-core==0.87.3
+spglib==2.8.0
 sympy==1.14.0
 mdf-forge==0.8.0
 mdf-toolbox==0.7.1
 obelix-data==1.2.0
 
 # --- Deep Learning & Graph Neural Networks ---
-torch==2.7.1
-torch-geometric==2.6.1
-torchaudio==2.7.1
+torch==2.14.1
+torch-geometric==2.8.1
+torchaudio==2.11.0
 torchdata==0.11.0
-torchvision==0.22.1
-lmdb==1.7.3
+torchvision==0.29.1
+lmdb==3.0.0
 
 # --- Scientific Computing ---
-numpy==1.26.4
-scipy==1.16.1
-pandas==2.2.3
-scikit-learn==1.7.1
-scikit-image==0.25.2
-joblib==1.5.1
-matplotlib==3.10.1
-matplotlib-inline==0.1.7
-h5py==3.14.0
-networkx==3.5
+numpy==2.5.4
+scipy==1.18.1
+pandas==2.3.3
+scikit-learn==1.9.1
+scikit-image==0.26.0
+joblib==1.6.0
+matplotlib==3.11.2
+matplotlib-inline==0.2.2
+h5py==3.16.0
+networkx==3.7
 cycler==0.12.1
-kiwisolver==1.4.9
-fonttools==4.59.1
+kiwisolver==1.5.1
+fonttools==4.67.0
 
 # --- Web Framework & API ---
 fastapi==0.116.1
 uvicorn==0.35.0
 gunicorn==23.0.0
 starlette==0.47.3
-pydantic==2.11.7
-pydantic-core==2.33.2
-pydantic-settings==2.10.1
+pydantic==2.13.5
+pydantic-core==2.46.5
+pydantic-settings==2.15.0
 
 # --- Database Clients ---
 sqlalchemy==2.0.43
@@ -101,7 +104,7 @@ crawl4ai==0.7.3
 beautifulsoup4==4.13.4
 selenium==4.35.0
 playwright==1.54.0
-lxml==5.4.0
+lxml==6.1.3
 
 # --- Configuration & Utilities ---
 python-dotenv==1.1.1
@@ -109,7 +112,7 @@ pyyaml==6.0.2
 omegaconf==2.3.0
 click==8.2.1
 rich==14.1.0
-tqdm==4.67.1
+tqdm==4.70.1
 psutil==7.0.0
 
 # --- ML Experiment Tracking ---
@@ -134,15 +137,15 @@ setuptools==79.0.1
 pip==25.0.1
 
 # --- Additional Core Dependencies ---
-monty==2025.3.3
-packaging==25.0
-protobuf==6.32.0
+monty==2026.7.16
+packaging==24.2
+protobuf==5.29.6
 pillow==11.3.0
 imageio==2.37.0
-numba==0.61.2
+numba==0.68.0
 jinja2==3.1.6
 markupsafe==3.0.2
-typing-extensions==4.14.0
+typing-extensions==4.14.1
 attrs==25.3.0
 cloudpickle==3.1.1
 colorama==0.4.6
@@ -153,7 +156,7 @@ dill==0.4.0
 einops==0.8.1
 executing==2.2.0
 filelock==3.19.1
-fsspec==2025.7.0
+fsspec>=2024.9.0,<2025.0.0  # Constrained by neo4j-graphrag
 cffi==1.17.1
 chardet==5.2.0
 blinker==1.9.0
@@ -161,14 +164,13 @@ cachetools==5.5.2
 distro==1.9.0
 
 # --- JAX Ecosystem (required for mlip) ---
-jax==0.4.33
-jaxlib==0.4.33
-flax==0.9.0
-optax==0.2.5
+jax==0.11.2
+jaxlib==0.11.2
+flax==0.12.10
+optax==0.2.8
 orbax==0.1.9
 orbax-checkpoint==0.5.2
 jraph==0.0.6.dev0
-e3nn-jax==0.20.7
-ml-dtypes==0.5.3
+e3nn-jax==0.20.9
+ml-dtypes==0.6.0
 opt-einsum==3.4.0
-

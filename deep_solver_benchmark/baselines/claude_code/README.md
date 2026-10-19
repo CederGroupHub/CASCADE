@@ -1,27 +1,31 @@
 # Claude Code Baseline for Materials Science and Chemistry Benchmark
 
-This directory contains the Claude Code agent baseline implementation for automated benchmark evaluation with complete isolation.
+This directory contains the Claude Code agent baseline implementation for automated benchmark evaluation with per-question container isolation.
+
+Each question runs in a fresh container with no repository mounts, so the benchmark bank and answers do not exist inside it. The container runs on the internal `cascade-egress` network: its only route to the internet is the filtering proxy on the benchmark sandbox container, which blocks the benchmark archive host and this project's repository (see `deep_solver_benchmark/DEVELOPMENT.md`, Section 6.8). Start the sandbox before running the baseline:
+
+```bash
+docker compose --profile benchmark up -d benchmark   # from the repository root; one-time setup in DEVELOPMENT.md, Section 6.8
+```
 
 ## Prerequisites
 
-The Docker build copies several prebuilt simulation binaries from this directory. They total around 650 MB and are not included in the git repository, so that users who only run CASCADE do not have to download them. Obtain them before building the image:
+The Docker build copies a few prebuilt binaries and data files from this directory. They are not included in the git repository, so that users who only run CASCADE do not have to download them. Obtain them before building the image:
 
 | File | Tool | Where to get it |
 | --- | --- | --- |
-| `lmp` | LAMMPS executable | [LAMMPS download](https://www.lammps.org/download.html), or see [../../LAMMPS_INSTALLATION_README.md](../../LAMMPS_INSTALLATION_README.md) |
-| `lammps_potentials/` | LAMMPS potential files | `potentials/` directory of the LAMMPS source tree |
-| `lammps-2025.7.22-cp312-cp312-linux_x86_64.whl` | LAMMPS Python API | `pip download lammps`, or build from the LAMMPS source tree |
+| `lammps_potentials/` | LAMMPS potential files | `share/lammps/potentials/` of the installed `lammps` wheel, or `potentials/` of the LAMMPS source tree |
 | `xtb` | xTB executable | [xtb releases](https://github.com/grimme-lab/xtb/releases) (statically linked build) |
 | `enum.x` | enumlib executable | [enumlib](https://github.com/msg-byu/enumlib), compiled per its README |
+
+LAMMPS itself (the Python module and the serial `lmp` executable) is installed from the pinned PyPI wheel `lammps==2025.7.22.0.0`, the same version as the benchmark sandbox.
 
 Place each one directly in this directory:
 
 ```
 deep_solver_benchmark/baselines/claude_code/
-├── lmp
 ├── xtb
 ├── enum.x
-├── lammps-2025.7.22-cp312-cp312-linux_x86_64.whl
 ├── lammps_potentials/
 ├── Dockerfile
 └── ...
@@ -31,7 +35,7 @@ deep_solver_benchmark/baselines/claude_code/
 
 ## Features
 
-- **Complete Isolation**: Agent runs in ephemeral Docker containers with tmpfs (no persistent storage)
+- **Per-attempt isolation**: Each attempt runs in an ephemeral `--rm` Docker container; the agent's only writable workspace is a 2 GB tmpfs at `/tmp`
 - **Security**: Agent cannot access benchmark answers or previous results
 - **Parallel Execution**: Supports running multiple questions concurrently
 - **Integrated Logging**: All agent outputs are consolidated into detailed log files
@@ -42,19 +46,20 @@ deep_solver_benchmark/baselines/claude_code/
 ### 1. Build the Docker Image
 
 ```bash
-docker compose build
+cd deep_solver_benchmark/baselines/claude_code
+docker compose build   # image: claude_code-claude-code-baseline:latest
 ```
 
 This will build the complete Docker environment with all required dependencies:
 - Python packages (pymatgen, ASE, RDKit, etc.)
 - Node.js and Claude Code CLI
-- Computational tools: XTB, LAMMPS (both CLI and Python API), enumlib, ORCA
+- Computational tools: XTB, LAMMPS (both CLI and Python API), enumlib, and ORCA if provided (Section 1.1)
 
 **Note:** Two Dockerfiles are provided:
 - `Dockerfile` - Complete environment with all tools (used by default)
-- `Dockerfile.only_python_package` - Python packages only, without XTB/LAMMPS/enumlib
+- `Dockerfile.only_python_package` - Python packages only, without XTB/LAMMPS/enumlib; build it with `docker build -f Dockerfile.only_python_package -t claude_code-claude-code-baseline:python-only .` and select it with `CLAUDE_CODE_IMAGE=claude_code-claude-code-baseline:python-only` (a separate tag, so it does not replace the full image the Codex baseline builds on)
 
-### 1.1 ORCA Setup (Required for Quantum Chemistry Benchmarks)
+### 1.1 ORCA Setup (Optional; Required Only for the ORCA Benchmarks)
 
 ORCA is a quantum chemistry software package (20GB) required for certain benchmarks. Due to its large size, it's not included in the git repository.
 
@@ -82,7 +87,7 @@ ORCA is a quantum chemistry software package (20GB) required for certain benchma
    ls -lh orca_6_1_0/orca
    ```
 
-4. **Build Docker**: The Dockerfile will automatically:
+4. **Build Docker**: If `orca_6_1_0/` is present, the Dockerfile will automatically:
    - Copy ORCA to `/opt/orca` inside the container
    - Create a symlink at `/usr/local/bin/orca` for easy access
    - Update PATH so `orca` command is directly available
@@ -90,28 +95,26 @@ ORCA is a quantum chemistry software package (20GB) required for certain benchma
 **Note**:
 - The `orca_6_1_0/` directory is excluded from git via `.gitignore`
 - You don't need to manually create any symlinks - the Dockerfile handles all configuration automatically
-- If you skip ORCA setup, ORCA benchmarks will fail, but all other benchmarks will work normally
+- If you skip ORCA setup, the image builds without it (requires BuildKit, the default builder of current Docker); ORCA benchmarks will fail, but all other benchmarks will work normally
 
 ### 2. (Optional) Setup MongoDB for pymatgen-db Benchmarks
 
-Most benchmarks run fully inside Docker. However, pymatgen-db benchmarks require MongoDB running on the host machine, which Docker accesses via `--network=host`.
+Most benchmarks run fully inside Docker. However, pymatgen-db benchmarks require MongoDB running on the host machine, which the container reaches through the egress gateway's port forward (`localhost:27017` inside the container).
 
 See [MongoDB setup instructions](../../DEVELOPMENT.md) for configuration details before running pymatgen-db benchmarks.
 
 ### 3. Set Environment Variables
 
-Add these to your `~/.bashrc` file:
+Set these in the repository `.env`, which the Python runners load (export them in your shell to call `run_isolated_test.sh` directly):
 
 ```bash
-export MP_API_KEY="your_materials_project_api_key"
-export ANTHROPIC_API_KEY="your_anthropic_api_key"
+MP_API_KEY=your_materials_project_api_key
+ANTHROPIC_API_KEY=your_anthropic_api_key
 ```
 
-After adding, reload the environment:
+## Scoring
 
-```bash
-source ~/.bashrc
-```
+Each attempt has a 30-minute limit (`ATTEMPT_TIMEOUT_SECONDS`). Scoring is the same as for the other runners: `Failed` and `Timeout (<limit> s)` count as incorrect, and `Workflow Failed` (the run stopped without a final answer) is excluded.
 
 ## Usage
 
@@ -191,26 +194,7 @@ python3 run_claude_code_benchmark.py \
 - `--trace-dir`: Directory to save trace files (default: `test_tracing/trace_<timestamp>`)
 - `--detail-log-dir`: Directory to save detailed log files (default: same as results file)
 
-**Example (Sequential):**
-```bash
-python3 run_claude_code_benchmark.py \
-  --benchmark ../../../benchmark_tasks_and_results/questions_and_answers/data/data_processing/rdkit.json \
-  --repeat 3 \
-  --results-file test_results/results_timestamp/results_rdkit.json \
-  --model claude-sonnet-4-5
-```
-
-**Example (Parallel with 4 workers):**
-```bash
-python3 run_claude_code_benchmark.py \
-  --benchmark ../../../benchmark_tasks_and_results/questions_and_answers/data/data_processing/rdkit.json \
-  --repeat 3 \
-  --results-file test_results/results_timestamp/results_rdkit.json \
-  --model claude-sonnet-4-5 \
-  --parallel 4
-```
-
-**Example (With Tracing Enabled):**
+**Example:**
 ```bash
 python3 run_claude_code_benchmark.py \
   --benchmark ../../../benchmark_tasks_and_results/questions_and_answers/data/data_processing/rdkit.json \
@@ -221,6 +205,7 @@ python3 run_claude_code_benchmark.py \
   --enable-tracing \
   --trace-dir test_tracing/trace_timestamp
 ```
+`--parallel` (default 0 = sequential) and `--enable-tracing`/`--trace-dir` are optional.
 
 **Output:**
 - Results: `test_results/results_timestamp/results_rdkit.json`
@@ -301,23 +286,4 @@ test_tracing/trace_timestamp/                  ← Tracing output (if enabled)
 
 ## Understanding Tracing Output
 
-When tracing is enabled, each question execution generates a detailed trace log file that includes:
-
-### Trace File Contents
-
-Each trace file (`trace_<benchmark>_q<index>_level<level>_rep<repetition>_<timestamp>.log`) contains:
-
-**1. Summary Information:**
-- Question text
-- Processed output (final answer extracted from agent)
-- Execution time in seconds
-- Total messages exchanged
-
-**2. Detailed Message Log:**
-For each message in the conversation:
-- **Message Number** and **Type** (UserMessage, AssistantMessage, ToolResultMessage, etc.)
-- **Content**: The actual message text or data
-- **Tool Name** (if message involves tool use)
-- **Tool Input** (parameters passed to the tool)
-- **Tool Output** (result from tool execution)
-- **Error Information** (if tool execution failed)
+When tracing is enabled, each attempt writes a trace file (`trace_<benchmark>_q<index>_level<level>_rep<repetition>_<timestamp>.log`) with a summary (question, final answer, execution time, message count) and the full message log: every message's type and content, and for tool calls the tool name, input, output, and any error.

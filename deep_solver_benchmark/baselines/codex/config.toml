@@ -1,0 +1,12 @@
+# Codex CLI baseline configuration: off-the-shelf Codex with GPT-5 and its
+# native tool set (no CASCADE MCP tools), mirroring the claude_code baseline
+# design. Baked into the baseline image at $CODEX_HOME (see Dockerfile), so
+# personal ~/.codex setups are never touched.
+model = "gpt-5"
+model_reasoning_effort = "medium"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+# Claude Code ships WebSearch by default; enable Codex's equivalent so the
+# off-the-shelf tool surfaces match.
+web_search = "live"

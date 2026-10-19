@@ -1,0 +1,6 @@
+# Run outputs (results carry reference answers) are never part of the image
+test_results/
+agent_logs/
+test_tracing/
+test_log/
+*.log

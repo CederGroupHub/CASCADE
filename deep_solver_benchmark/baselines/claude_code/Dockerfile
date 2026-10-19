@@ -35,20 +35,22 @@ RUN apt-get update && apt-get install -y \
 RUN pip install uv
 
 # Copy and install Python packages
-# Using the requirements.txt from the main project
+# This baseline's own requirements.txt. The override forces lxml>=6.1
+# (pymatgen-core needs it; crawl4ai declares <6 but runs on 6) so the
+# closure resolves.
 COPY requirements.txt /tmp/requirements.txt
-RUN uv pip install --system -r /tmp/requirements.txt
+COPY requirements-overrides.txt /tmp/requirements-overrides.txt
+RUN uv pip install --system --override /tmp/requirements-overrides.txt -r /tmp/requirements.txt
 
-# Install Claude Agent SDK
-RUN uv pip install --system claude-agent-sdk
+# Install Claude Agent SDK (pinned to the evaluated version)
+RUN uv pip install --system claude-agent-sdk==0.1.4
 
-# Install LAMMPS Python module from pre-built wheel
-# This provides LAMMPS molecular dynamics simulation capabilities
-COPY lammps-2025.7.22-cp312-cp312-linux_x86_64.whl /tmp/lammps-2025.7.22-cp312-cp312-linux_x86_64.whl
-RUN uv pip install --system /tmp/lammps-2025.7.22-cp312-cp312-linux_x86_64.whl && rm /tmp/lammps-2025.7.22-cp312-cp312-linux_x86_64.whl
+# LAMMPS python module and the serial `lmp` executable, same pinned PyPI wheel
+# as the benchmark sandbox (deep_solver_benchmark/requirements-lock.txt)
+RUN uv pip install --system lammps==2025.7.22.0.0
 
-# Install Claude Code CLI globally
-RUN npm install -g @anthropic-ai/claude-code
+# Install Claude Code CLI globally (pinned to the evaluated version)
+RUN npm install -g @anthropic-ai/claude-code@2.0.19
 
 # Copy xtb binary from host (statically linked, no dependencies needed)
 # This adds the xtb computational chemistry software to the container
@@ -57,22 +59,19 @@ RUN chmod +x /usr/local/bin/xtb
 
 # Copy ORCA directory from host (includes main executable and all auxiliary programs)
 # ORCA is a quantum chemistry software package for molecular and periodic calculations
-COPY orca_6_1_0 /opt/orca
-RUN chmod +x /opt/orca/orca && \
-    chmod +x /opt/orca/orca_* && \
-    chmod +x /opt/orca/autoci_* && \
-    ln -s /opt/orca/orca /usr/local/bin/orca
+# ORCA is optional: the wildcard copies nothing when orca_6_1_0/ is absent
+# (BuildKit), and the ORCA benchmarks then fail while all others work
+COPY orca_6_1_0* /opt/orca/
+RUN if [ -f /opt/orca/orca ]; then \
+        chmod +x /opt/orca/orca /opt/orca/orca_* /opt/orca/autoci_* && \
+        ln -s /opt/orca/orca /usr/local/bin/orca; \
+    fi
 
 # Copy enumlib executables from host (required for pymatgen EnumerateStructureTransformation)
 # These executables are used for structure enumeration in materials science
 COPY enum.x /usr/local/bin/enum.x
 COPY makeStr.py /usr/local/bin/makeStr.py
 RUN chmod +x /usr/local/bin/enum.x /usr/local/bin/makeStr.py
-
-# Copy LAMMPS executable and potential files
-# lmp: LAMMPS command-line executable for running input scripts
-COPY lmp /usr/local/bin/lmp
-RUN chmod +x /usr/local/bin/lmp
 
 # Copy LAMMPS potential files directory
 # This contains 257 potential files for various materials (EAM, MEAM, ADP, etc.)
@@ -91,6 +90,13 @@ RUN useradd -m -u 1000 claude_user
 ENV MP_API_KEY=""
 ENV ANTHROPIC_API_KEY=""
 ENV PATH="/opt/orca:/usr/local/lib/node_modules/.bin:${PATH}"
+
+# Entrypoint: on the internal cascade-egress network, forward localhost:27017
+# to the host MongoDB through the egress gateway (see baseline_entrypoint.sh)
+COPY port_forward.py /usr/local/bin/port_forward.py
+COPY baseline_entrypoint.sh /usr/local/bin/baseline_entrypoint.sh
+RUN chmod +x /usr/local/bin/baseline_entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/baseline_entrypoint.sh"]
 
 USER claude_user
 

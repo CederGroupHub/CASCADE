@@ -104,4 +104,4 @@ EXPOSE 8501
 
 # Default command
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["streamlit", "run", "conversational_system/frontend/streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+CMD ["streamlit", "run", "conversational_system/frontend/streamlit_app.py", "--server.address=127.0.0.1", "--server.port=8501"]

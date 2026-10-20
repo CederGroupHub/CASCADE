@@ -50,4 +50,4 @@ echo ""
 echo "Press Ctrl+C to stop the server"
 echo ""
 
-streamlit run frontend/streamlit_app.py
+streamlit run frontend/streamlit_app.py --server.address=127.0.0.1

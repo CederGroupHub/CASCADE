@@ -1,17 +1,17 @@
 services:
   # MLflow Tracking Server for observability
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v3.3.2
+    image: ghcr.io/mlflow/mlflow:v3.15.0
     container_name: cascade_mlflow
     network_mode: host  # Use host network for localhost access
     user: "${UID:-1000}:${GID:-1000}"  # Run as current user to match permissions
     environment:
-      - MLFLOW_HOST=0.0.0.0
+      - MLFLOW_HOST=127.0.0.1
     volumes:
       # Mount local mlruns directory for persistence across rebuilds
       - ./conversational_system/mlruns:/mlruns
     # Use file-based backend (same as non-Docker mlflow ui) for consistent trace display
-    command: mlflow server --host 0.0.0.0 --port 5001 --backend-store-uri file:///mlruns --default-artifact-root file:///mlruns
+    command: mlflow server --host 127.0.0.1 --port 5001 --backend-store-uri file:///mlruns --default-artifact-root file:///mlruns
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/')"]
       interval: 10s

@@ -199,7 +199,7 @@ CASCADE/
 
 ## Citation
 
-If you use CASCADE or SciSkillBench in your work, please cite our paper:
+If you use CASCADE or SciSkillBench in your work, please cite:
 
 ```bibtex
 @article{huang2025cascade,
@@ -207,5 +207,13 @@ If you use CASCADE or SciSkillBench in your work, please cite our paper:
   author={Huang, Xu and Chen, Junwu and Fei, Yuxing and Li, Zhuohan and Schwaller, Philippe and Ceder, Gerbrand},
   journal={arXiv preprint arXiv:2512.23880},
   year={2025}
+}
+
+@misc{sciskillbench_data,
+  title={SciSkillBench: CASCADE Benchmark for Evaluating LLM Agents on Scientific Tasks},
+  author={Huang, Xu and Chen, Junwu and Fei, Yuxing and Li, Zhuohan and Schwaller, Philippe and Ceder, Gerbrand},
+  year={2025},
+  publisher={Figshare},
+  doi={10.6084/m9.figshare.30924998}
 }
 ```
